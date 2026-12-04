@@ -40,15 +40,24 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  tomcat:
+    mbeanregistry:
+      enabled: true   # exposes tomcat_threads_* metrics (busy HTTP workers) to Prometheus
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
 
 app:
   data-pack-dir: ${DATA_PACK_DIR:}   # empty = auto-detect ../Data_Pack or ./Data_Pack

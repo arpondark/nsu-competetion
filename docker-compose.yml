@@ -1,5 +1,5 @@
 # NeuraHack 2026 - whole platform: PostgreSQL + Spring Boot backend + Next.js frontend
-# + observability: Loki (log store) + Alloy (ships container logs) + Grafana (dashboards).
+# + observability: Loki (logs) + Prometheus (metrics) + Alloy (log shipping) + Grafana (dashboards).
 #
 #   docker compose up --build        # first time (or after code changes)
 #   docker compose up -d             # later
@@ -9,8 +9,9 @@
 #   Frontend  http://localhost:3000
 #   Backend   http://localhost:8080   (health: /actuator/health)
 #   Postgres  localhost:5433          (credentials from root .env; container listens on 5432)
-#   Grafana   http://localhost:3030   (admin / admin)  -> dashboard "NeuraHack – Water Loss Platform"
+#   Grafana   http://localhost:3030   (admin / admin)  -> home: "NeuraHack – System & Load" (CPU, memory, req/min, failures, k6)
 #   Loki      http://localhost:3100   (API only)
+#   Prometheus http://localhost:9090  (metrics)
 #
 # ALL settings (DeepSeek key, ports, passwords) live in the root .env file (template: .env.example).
 # docker compose reads it automatically. See the root README.md.
@@ -102,6 +103,23 @@ services:
       start_period: 20s
       retries: 20
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-remote-write-receiver   # k6 pushes live load-test metrics here
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      backend:
+        condition: service_healthy
+
   alloy:
     image: grafana/alloy:v1.9.1
     restart: unless-stopped
@@ -120,7 +138,7 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/neurahack-overview.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/neurahack-system-load.json
     volumes:
       - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -130,8 +148,37 @@ services:
     depends_on:
       loki:
         condition: service_healthy
+      prometheus:
+        condition: service_started
+
+  # ---------------------------------------------------------------- load testing (opt-in)
+  # Not started by `docker compose up`. Run on demand against the running stack:
+  #   docker compose --profile loadtest run --rm k6                      (PROFILE=load)
+  #   docker compose --profile loadtest run --rm -e PROFILE=smoke k6     (smoke | load | stress | spike)
+  # Script: NeuraHack2026/loadtest/platform.js   Results: NeuraHack2026/loadtest/results/summary.json
+  k6:
+    image: grafana/k6:latest
+    profiles: ["loadtest"]
+    working_dir: /work
+    # -o experimental-prometheus-rw: live results go to Prometheus -> Grafana "System & Load" dashboard
+    command: ["run", "-o", "experimental-prometheus-rw", "--tag", "testid=neurahack", "loadtest/platform.js"]
+    environment:
+      BASE_URL: http://backend:8080
+      PROFILE: ${K6_PROFILE:-load}
+      WRITE: ${K6_WRITE:-0}
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: avg,med,p(95),p(99),max
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 5s
+    volumes:
+      - ./NeuraHack2026/loadtest:/work/loadtest
+    depends_on:
+      backend:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
 
 volumes:
   pgdata:
   lokidata:
   grafanadata:
+  prometheusdata:

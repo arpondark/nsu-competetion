@@ -2,12 +2,14 @@ package com.shazan.NeuraHack2026.backend.intel;
 
 import com.shazan.NeuraHack2026.backend.common.ApiException;
 import com.shazan.NeuraHack2026.backend.common.DataChangedEvent;
+import com.shazan.NeuraHack2026.backend.crews.CrewService;
 import com.shazan.NeuraHack2026.backend.persistence.DataTablesRepository;
 import com.shazan.NeuraHack2026.backend.persistence.RankingRepository;
 import com.shazan.NeuraHack2026.backend.store.DataStore;
 import com.shazan.NeuraHack2026.intelligence.api.DmaAssessment;
 import com.shazan.NeuraHack2026.intelligence.clock.SimulatedClock;
 import com.shazan.NeuraHack2026.intelligence.data.DataSnapshot;
+import com.shazan.NeuraHack2026.intelligence.data.RawData;
 import com.shazan.NeuraHack2026.intelligence.data.SnapshotLoader;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.IntelligenceOrchestrator;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.RunResult;
@@ -45,6 +47,7 @@ public class IntelligenceService {
     private final RankingRepository rankings;
     private final MeterRegistry meters;
     private final DataTablesRepository tables;
+    private final CrewService crews;
 
     private final AtomicReference<LatestRanking> latest = new AtomicReference<>();
     private volatile DataSnapshot lastSnapshot;
@@ -54,7 +57,8 @@ public class IntelligenceService {
 
     public IntelligenceService(DataStore store, SimulatedClock clock, IntelligenceOrchestrator orchestrator,
                                FailableFusionEngine fusion, RankingRepository rankings, MeterRegistry meters,
-                               DataTablesRepository tables) {
+                               DataTablesRepository tables, CrewService crews) {
+        this.crews = crews;
         this.tables = tables;
         this.store = store;
         this.clock = clock;
@@ -77,7 +81,13 @@ public class IntelligenceService {
         Timer.Sample sample = Timer.start(meters);
         DataSnapshot snapshot;
         try {
-            snapshot = SnapshotLoader.build(store.raw(), clock.now());
+            Instant now = clock.now();
+            RawData raw = store.raw();
+            // crews with today's load applied (assigned, not yet closed cases), so suggestions never overbook
+            RawData withLoad = new RawData(raw.dmas(), raw.metrics(), raw.flagOverlays(), raw.sensorFeeds(),
+                    raw.pressureEvents(), raw.reports(), raw.workOrders(), raw.sites(),
+                    crews.forEngine(raw.crews(), now), raw.landmarks());
+            snapshot = SnapshotLoader.build(withLoad, now);
         } catch (RuntimeException e) {
             lastRunOk = false;
             lastError = "snapshot failed: " + e.getClass().getSimpleName();

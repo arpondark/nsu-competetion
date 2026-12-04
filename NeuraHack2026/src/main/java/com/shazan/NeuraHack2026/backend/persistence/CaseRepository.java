@@ -94,6 +94,12 @@ public class CaseRepository {
         return jdbc.query(sql.toString(), CASE, args.toArray());
     }
 
+    /** Unclosed cases that hold a crew: the crew's current load. */
+    public List<CaseRecord> activeWithCrew() {
+        return jdbc.query("select * from cases where status <> 'CLOSED' and assigned_crew_id is not null order by case_id",
+                CASE);
+    }
+
     public Optional<CaseRecord> openCaseForDma(String dmaId) {
         return jdbc.query("select * from cases where dma_id = ? and status <> 'CLOSED' order by case_id", CASE, dmaId)
                 .stream().findFirst();

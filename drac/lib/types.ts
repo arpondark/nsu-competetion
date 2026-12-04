@@ -146,6 +146,8 @@ export interface CaseRecord {
   wo_id?: string | null;
   status: CaseStatus;
   owner: string | null;
+  /** Crew holding this case; null when none (it is released on close or escalate). */
+  crew_id?: string | null;
   sent_to: string | null;
   next_step: string;
   created_at: string;

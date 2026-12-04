@@ -64,8 +64,11 @@ docker compose down -v         # stop AND delete all saved data
 | frontend (`drac`, Next.js) | http://localhost:3000 | proxies `/api/*` to the backend container |
 | backend (this app) | http://localhost:8080 | DeepSeek key read from `NeuraHack2026/.env` |
 | postgres | localhost:**5433** → 5432 inside | data in the `pgdata` volume |
+| Grafana | http://localhost:3030 | dashboards for backend metrics and logs |
+| Prometheus | http://localhost:9090 | scrapes backend `/actuator/prometheus` |
+| Loki | http://localhost:3100 | backend container logs |
 
-Change host ports with a root `.env` (`POSTGRES_PORT`, `BACKEND_PORT`, `FRONTEND_PORT`; see `../.env.example`).
+Change host ports with a root `.env` (`POSTGRES_PORT`, `BACKEND_PORT`, `FRONTEND_PORT`, `PROMETHEUS_PORT`; see `../.env.example`).
 If you already run `next dev` on 3000, use `FRONTEND_PORT=3001 docker compose up -d`.
 
 **Your data is saved.** Uploads, scenario replays, cases, the audit trail and the simulated clock are
@@ -257,6 +260,9 @@ records who decided what, and when.
   roles).
 - `/actuator/metrics` covers `intel_run_seconds`, `fusion_decisions_total{risk_type}`,
   `role_status_total`, `ingest_rows_total{entity,result}` and `case_transitions_total{action}`.
+- `/actuator/prometheus` exposes these application metrics plus HTTP request counters and latency
+  histograms for Prometheus scraping. Grafana's **Spring Boot Observability** dashboard shows the
+  request metrics from Prometheus and backend logs from Loki.
 
 ---
 

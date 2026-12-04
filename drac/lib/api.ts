@@ -26,6 +26,7 @@ import {
 } from "./adapters";
 
 export type { DmaSummary } from "./adapters";
+import type { CrewsResponse } from "./crews";
 
 export class ApiError extends Error {
   status: number;
@@ -101,6 +102,12 @@ export async function fetchPriorities(): Promise<PrioritiesResponse> {
 export async function fetchDmaDetail(dmaId: string): Promise<DmaDetailResponse> {
   const raw = await requestJson<unknown>(`/api/v1/dmas/${encodeURIComponent(dmaId)}`);
   return adaptDmaDetail(dmaId, raw);
+}
+
+/* ---- Crews (live load: busy while holding unclosed cases) ---- */
+
+export async function fetchCrews(): Promise<CrewsResponse> {
+  return requestJson<CrewsResponse>("/api/v1/crews");
 }
 
 /* ---- Cases ---- */

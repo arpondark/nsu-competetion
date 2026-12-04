@@ -3,6 +3,8 @@ package com.shazan.NeuraHack2026.backend.cases;
 import com.shazan.NeuraHack2026.backend.common.ApiException;
 import com.shazan.NeuraHack2026.backend.common.DataChangedEvent;
 import com.shazan.NeuraHack2026.backend.common.Roles;
+import com.shazan.NeuraHack2026.backend.crews.CrewService;
+import com.shazan.NeuraHack2026.backend.crews.CrewService.CrewLive;
 import com.shazan.NeuraHack2026.backend.ingest.FileIngestor.WorkOrderChange;
 import com.shazan.NeuraHack2026.backend.intel.IntelligenceService;
 import com.shazan.NeuraHack2026.backend.persistence.CaseRepository;
@@ -14,7 +16,6 @@ import com.shazan.NeuraHack2026.intelligence.api.DmaAssessment;
 import com.shazan.NeuraHack2026.intelligence.clock.SimulatedClock;
 import com.shazan.NeuraHack2026.intelligence.data.Records.Crew;
 import com.shazan.NeuraHack2026.intelligence.data.Records.WorkOrder;
-import com.shazan.NeuraHack2026.intelligence.ranking.CrewMatcher;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,9 +49,12 @@ public class CaseService {
     private final IntelligenceService intel;
     private final ApplicationEventPublisher events;
     private final MeterRegistry meters;
+    private final CrewService crews;
 
     public CaseService(CaseRepository repo, DataStore store, DataTablesRepository tables, SimulatedClock clock,
-                       IntelligenceService intel, ApplicationEventPublisher events, MeterRegistry meters) {
+                       IntelligenceService intel, ApplicationEventPublisher events, MeterRegistry meters,
+                       CrewService crews) {
+        this.crews = crews;
         this.repo = repo;
         this.store = store;
         this.tables = tables;
@@ -125,9 +129,10 @@ public class CaseService {
                     throw ApiException.unprocessable("CREW_REQUIRED", "crew_id is required to assign");
                 }
                 Crew crew = store.crew(req.crewId()).orElseThrow(() -> ApiException.notFound("crew", req.crewId()));
-                if (!CrewMatcher.onShift(crew, now) || !"available".equals(crew.status())) {
-                    throw ApiException.unprocessable("CREW_NOT_AVAILABLE",
-                            crew.crewId() + " is not on shift and available at " + now + " (status " + crew.status() + ")");
+                CrewLive live = crews.live(crew.crewId(), now).orElseThrow();
+                if (!CrewService.AVAILABLE.equals(live.status())) {
+                    throw ApiException.unprocessable("CREW_NOT_AVAILABLE", crew.crewId() + " cannot take this job: "
+                            + live.reason().toLowerCase(Locale.ROOT));
                 }
                 boolean review = intel.latestFor(c.dmaId()).map(DmaAssessment::reviewRequired).orElse(true);
                 if (review && !Boolean.TRUE.equals(req.evidenceReviewed())) {
@@ -148,6 +153,7 @@ public class CaseService {
                     throw ApiException.unprocessable("NOTE_REQUIRED", "a note is required to escalate");
                 }
                 sentTo = "supervisor";
+                crewId = null; // the crew is released; the supervisor reassigns or closes
             }
             case "close" -> {
                 if (req.resolutionCode() == null || !RESOLUTION_CODES.contains(req.resolutionCode())) {
@@ -172,10 +178,17 @@ public class CaseService {
         }
         repo.audit(c.caseId(), c.woId(), actor, action, c.status(), t.to(), note, now);
         meters.counter("case_transitions_total", "action", action).increment();
+        if (c.assignedCrewId() != null && ("close".equals(action) || crewId == null)) {
+            log.atInfo().addKeyValue("event", "crew_released").addKeyValue("crew_id", c.assignedCrewId())
+                    .addKeyValue("case_id", c.caseId()).addKeyValue("action", action).log("crew_released");
+        }
         logTransition(c.caseId(), c.status(), t.to(), actor, action);
 
         if (c.woId() != null && t.workOrderStatus() != null) {
             syncWorkOrder(c.woId(), t.workOrderStatus(), closedAt, resolution, actor, c.caseId(), now);
+        }
+        if (t.workOrderStatus() != null) {
+            // assign / escalate / close change crew load: re-rank so crew suggestions stay true
             events.publishEvent(new DataChangedEvent("case_transition"));
         }
         return updated;
@@ -216,6 +229,10 @@ public class CaseService {
             repo.audit(c.caseId(), ch.woId(), Roles.SYSTEM, "close", c.status(), CLOSED,
                     "closed by work order update; resolution " + resolution, now);
             logTransition(c.caseId(), c.status(), CLOSED, Roles.SYSTEM, "close");
+            if (c.assignedCrewId() != null) {
+                log.atInfo().addKeyValue("event", "crew_released").addKeyValue("crew_id", c.assignedCrewId())
+                        .addKeyValue("case_id", c.caseId()).log("crew_released");
+            }
         }
     }
 

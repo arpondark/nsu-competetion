@@ -37,6 +37,7 @@ export default function CaseDetailPage() {
       queryClient.setQueryData(queryKeys.caseDetail(caseId), updated);
       queryClient.invalidateQueries({ queryKey: queryKeys.cases });
       queryClient.invalidateQueries({ queryKey: queryKeys.priorities });
+      queryClient.invalidateQueries({ queryKey: queryKeys.crews });
       queryClient.invalidateQueries({ queryKey: queryKeys.caseExplanation(caseId) });
     },
   });
@@ -58,6 +59,7 @@ export default function CaseDetailPage() {
   const a = record.assessment;
   const facts = [
     { label: "Owner", value: record.owner ?? "No owner yet" },
+    { label: "Crew", value: record.crew_id ?? (record.status === "closed" ? "Released" : "None assigned") },
     { label: "Sent to", value: record.sent_to ?? "Not sent" },
     { label: "Next step", value: record.next_step },
     { label: "Work order", value: record.wo_id ?? "None linked" },
@@ -88,7 +90,7 @@ export default function CaseDetailPage() {
           <ConfidenceMeter confidence={a.confidence} level={a.confidence_level} feedState={a.data_freshness.pressure_feed} reasons={a.confidence_reasons} />
           <FreshnessBadge feedState={a.data_freshness.pressure_feed} lastLiveAt={a.data_freshness.pressure_last_live_at} />
         </div>
-        <dl className="grid gap-px bg-base-300 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid gap-px bg-base-300 sm:grid-cols-3 lg:grid-cols-5">
           {facts.map((f) => (
             <div key={f.label} className="bg-base-100 px-4 py-2.5">
               <dt className="text-[13px] text-secondary">{f.label}</dt>
@@ -105,7 +107,7 @@ export default function CaseDetailPage() {
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_440px]">
         <div className="min-w-0 space-y-4">
-          <CaseActions record={record} role={role} now={statusQ.data?.sim_clock_utc} onTransition={(p) => mutation.mutate(p)} isPending={mutation.isPending} />
+          <CaseActions record={record} role={role} onTransition={(p) => mutation.mutate(p)} isPending={mutation.isPending} />
           <EvidenceList evidence={a.evidence} />
           <Section title="Alert text" note="Plain-language summary of the evidence above.">
             <ExplanationBody explanation={explanationQ.data ?? a.explanation} isLoading={explanationQ.isLoading} />

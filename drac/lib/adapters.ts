@@ -317,6 +317,7 @@ export function adaptCase(
     wo_id: c.wo_id,
     status: lower(c.status, "open") as CaseStatus,
     owner: c.assigned_crew_id ?? c.owner_role,
+    crew_id: c.assigned_crew_id,
     sent_to: c.sent_to,
     next_step: c.next_step,
     created_at: c.created_at,

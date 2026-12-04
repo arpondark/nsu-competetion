@@ -17,8 +17,10 @@ import Download from "@mui/icons-material/FileDownloadOutlined";
 import type { AuditEntry, CaseActionType, CaseRecord, CaseStatus, OperatorRole } from "@/lib/types";
 import { CASE_STATUS_LABELS, OPERATOR_ROLE_LABELS, RESOLUTION_CODES } from "@/lib/wording";
 import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
-import { getAuditExportUrl } from "@/lib/api";
-import { CREWS, onShift } from "@/lib/crews";
+import { useQuery } from "@tanstack/react-query";
+import { fetchCrews, getAuditExportUrl } from "@/lib/api";
+import { CREW_STATE_LABEL, crewTypeLabel } from "@/lib/crews";
+import { queryKeys } from "@/lib/queries";
 import { Empty, Section } from "@/components/ui/primitives";
 
 export interface ActionPayload {
@@ -36,13 +38,11 @@ type DialogKind = "assign" | "escalate" | "close" | null;
 export function CaseActions({
   record,
   role,
-  now,
   onTransition,
   isPending,
 }: {
   record: CaseRecord;
   role: OperatorRole;
-  now?: string;
   onTransition: (payload: ActionPayload) => void;
   isPending: boolean;
 }) {
@@ -52,6 +52,14 @@ export function CaseActions({
   const [note, setNote] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [resolution, setResolution] = useState("");
+  const crewsQ = useQuery({ queryKey: queryKeys.crews, queryFn: fetchCrews, enabled: dialog === "assign" });
+  const neededType = crew_suggestion?.crew_type ?? null;
+  // Free crews of the needed skill first, then other free crews, then the ones that cannot take it.
+  const crewOptions = [...(crewsQ.data?.crews ?? [])].sort((x, y) => {
+    const score = (c: { status: string; crew_type: string }) => (c.status === "available" ? 0 : 2) + (c.crew_type === neededType ? 0 : 1);
+    return score(x) - score(y) || x.crew_id.localeCompare(y.crew_id);
+  });
+  const pickedCrew = crewOptions.find((c) => c.crew_id === crewId);
 
   const s = record.status;
   // Mirrors the backend CaseStateMachine.
@@ -66,11 +74,12 @@ export function CaseActions({
     setReviewed(false);
     setResolution("");
     setCrewId(crew_suggestion?.crew_id ?? "");
+    if (kind === "assign") void crewsQ.refetch();
     setDialog(kind);
   };
 
   const ready =
-    dialog === "assign" ? !!crewId && (!review_required || reviewed) : dialog === "escalate" ? !!note.trim() : !!resolution && !!note.trim();
+    dialog === "assign" ? !!crewId && pickedCrew?.status === "available" && (!review_required || reviewed) : dialog === "escalate" ? !!note.trim() : !!resolution && !!note.trim();
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,18 +158,51 @@ export function CaseActions({
                       </ul>
                     </div>
                   )}
-                  <TextField select required label="Crew" value={crewId} onChange={(e) => setCrewId(e.target.value)} helperText={crew_suggestion?.reason}>
-                    {CREWS.map((c) => {
-                      const free = !now || (onShift(c, now) && c.status === "available");
-                      return (
-                        <MenuItem key={c.id} value={c.id}>
-                          {c.id} · {c.name}
-                          {free ? "" : " (not free now)"}
-                        </MenuItem>
-                      );
-                    })}
+                  <TextField
+                    select
+                    required
+                    label="Crew"
+                    value={crewOptions.length ? crewId : ""}
+                    onChange={(e) => setCrewId(e.target.value)}
+                    helperText={
+                      pickedCrew
+                        ? `${CREW_STATE_LABEL[pickedCrew.status]}: ${pickedCrew.reason}`
+                        : crewsQ.isLoading
+                          ? "Loading crews…"
+                          : neededType
+                            ? `This job needs a ${crewTypeLabel(neededType)} crew.`
+                            : "Pick a free crew."
+                    }
+                    error={!!pickedCrew && pickedCrew.status !== "available"}
+                  >
+                    {crewOptions.map((c) => (
+                      <MenuItem key={c.crew_id} value={c.crew_id} disabled={c.status !== "available"}>
+                        <div className="flex w-full items-center justify-between gap-3">
+                          <span>
+                            <strong>{c.crew_id}</strong> · {c.crew_name}
+                            <span className="text-secondary"> · {crewTypeLabel(c.crew_type)}</span>
+                            {neededType && c.crew_type === neededType && <span className="text-success"> · right skill</span>}
+                          </span>
+                          <span className="whitespace-nowrap text-[12.5px] text-secondary">
+                            {CREW_STATE_LABEL[c.status]}
+                            {c.status === "available" ? ` · ${c.jobs_left}/${c.max_jobs} slots free` : ""}
+                          </span>
+                        </div>
+                      </MenuItem>
+                    ))}
                   </TextField>
+                  {crewsQ.data && !crewOptions.some((c) => c.status === "available") && (
+                    <div role="alert" className="alert alert-soft alert-warning text-[13.5px]">
+                      No crew is free right now. Close or escalate a case to free a crew, or wait for the next shift.
+                    </div>
+                  )}
                 </>
+              )}
+              {dialog === "close" && record.crew_id && (
+                <div className="alert alert-soft alert-info text-[13.5px]">Closing frees {record.crew_id} for its next job.</div>
+              )}
+              {dialog === "escalate" && record.crew_id && (
+                <div className="alert alert-soft alert-info text-[13.5px]">Escalating releases {record.crew_id}; the supervisor reassigns or closes.</div>
               )}
               {dialog === "close" && (
                 <TextField select required label="Resolution" value={resolution} onChange={(e) => setResolution(e.target.value)}>
