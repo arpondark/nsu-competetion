@@ -46,19 +46,24 @@ export interface ComponentScores {
 export interface RoleAssessments {
   temporal: {
     status: EngineRoleStatus;
-    pattern?: RiskType;
-    score?: number;
+    pattern?: RiskType | string;
+    score?: number | null;
+    observed_at?: string;
+    version?: string;
   };
   hydraulic: {
     status: EngineRoleStatus;
     sensor_reliability?: number;
-    score?: number;
+    feed_status?: string;
+    score?: number | null;
+    version?: string;
   };
   reports: {
     status: EngineRoleStatus;
     distinct_themes?: number;
     total_reports?: number;
-    score?: number;
+    score?: number | null;
+    version?: string;
   };
 }
 
