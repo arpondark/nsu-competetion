@@ -1,0 +1,75 @@
+# NeuraHack 2026 - Water Loss Command Platform backend.
+# Every value can be overridden by an environment variable or by the .env file next to the app
+# (loaded through spring.config.import below; .env is git-ignored, .env.example is committed).
+
+spring:
+  application:
+    name: neurahack-backend
+  config:
+    import:
+      - optional:file:../.env[.properties]   # the single root .env, when run from NeuraHack2026/
+      - optional:file:.env[.properties]      # the single root .env, when run from the repo root (IntelliJ)
+
+  datasource:
+    # Local run (IntelliJ / mvnw): your PostgreSQL on localhost. In Docker, compose sets DB_URL to the postgres container.
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/nsu}
+    username: ${DB_USER:neura}
+    password: ${DB_PASSWORD:neura}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+
+
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
+  servlet:
+    multipart:
+      max-file-size: ${UPLOAD_MAX_BYTES:5242880}B
+      max-request-size: 50MB
+
+  # The DeepSeek chat model is built by DeepSeekClient only when DEEPSEEK_API_KEY is set,
+  # so the Spring AI auto-configuration (which fails on an empty key) is switched off.
+  ai:
+    model:
+      chat: none
+    chat:
+      client:
+        enabled: false
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+app:
+  data-pack-dir: ${DATA_PACK_DIR:}   # empty = auto-detect ../Data_Pack or ./Data_Pack
+  sim-clock-default: ${SIM_CLOCK_DEFAULT:2025-12-01T18:00:00Z}
+  upload-max-bytes: ${UPLOAD_MAX_BYTES:5242880}
+  reload-samples-on-startup: ${RELOAD_SAMPLES_ON_STARTUP:false}
+  cors-origins: ${CORS_ORIGINS:http://localhost:3000}
+  deepseek:
+    api-key: ${DEEPSEEK_API_KEY:}
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    model: ${DEEPSEEK_MODEL:deepseek-chat}
+    timeout-ms: ${DEEPSEEK_TIMEOUT_MS:5000}
+
+# All engine thresholds and weights (defaults live in IntelligenceProperties; override any here).
+intelligence:
+  policy-version: fusion-v1
+  history:
+    seed: ${HISTORY_SEED:42}
+  ranking:
+    anomaly-weight: 0.30
+    hydraulic-weight: 0.25
+    impact-weight: 0.20
+    complaint-weight: 0.15
+    urgency-weight: 0.10

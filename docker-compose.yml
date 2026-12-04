@@ -1,0 +1,133 @@
+# NeuraHack 2026 - whole platform: PostgreSQL + Spring Boot backend + Next.js frontend
+# + observability: Loki (log store) + Alloy (ships container logs) + Grafana (dashboards).
+#
+#   docker compose up --build        # first time (or after code changes)
+#   docker compose up -d             # later
+#   docker compose down              # stop (data is KEPT in the pgdata volume)
+#   docker compose down -v           # stop AND delete all saved data
+#
+#   Frontend  http://localhost:3000
+#   Backend   http://localhost:8080   (health: /actuator/health)
+#   Postgres  localhost:5433          (credentials from root .env; container listens on 5432)
+#   Grafana   http://localhost:3030   (admin / admin)  -> dashboard "NeuraHack – Water Loss Platform"
+#   Loki      http://localhost:3100   (API only)
+#
+# ALL settings (DeepSeek key, ports, passwords) live in the root .env file (template: .env.example).
+# docker compose reads it automatically. See the root README.md.
+
+name: neurahack
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in the root .env file}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"      # 5432 default + 1 on your machine; 5432 inside Docker
+    volumes:
+      - pgdata:/var/lib/postgresql/data     # uploads, replays, cases and rankings survive restarts
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./NeuraHack2026
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in the root .env file}   # internal Docker port
+      DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env file}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      DEEPSEEK_TIMEOUT_MS: ${DEEPSEEK_TIMEOUT_MS:-5000}
+      SIM_CLOCK_DEFAULT: ${SIM_CLOCK_DEFAULT:-2025-12-01T18:00:00Z}
+      HISTORY_SEED: ${HISTORY_SEED:-42}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-5242880}
+      DATA_PACK_DIR: /data
+      SPRING_PROFILES_ACTIVE: json           # JSON log lines
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-3000}
+      RELOAD_SAMPLES_ON_STARTUP: ${RELOAD_SAMPLES_ON_STARTUP:-false}   # false = restore saved data on restart
+    volumes:
+      - ./Data_Pack:/data:ro                 # the organiser's Data_Pack, read-only, never modified
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 30
+
+  frontend:
+    build:
+      context: ./drac
+      args:
+        BACKEND_URL: http://backend:8080     # Next.js proxies /api/* to the backend container
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+  # ---------------------------------------------------------------- observability
+  loki:
+    image: grafana/loki:3.5.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./infra/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - lokidata:/loki
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready | grep -q ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 20
+
+  alloy:
+    image: grafana/alloy:v1.9.1
+    restart: unless-stopped
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data"]
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # reads container logs (Docker Desktop provides this socket)
+    depends_on:
+      loki:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:12.0.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/neurahack-overview.json
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3030}:3000"          # 3000 is the frontend, so Grafana uses 3030 on your machine
+    depends_on:
+      loki:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  lokidata:
+  grafanadata:

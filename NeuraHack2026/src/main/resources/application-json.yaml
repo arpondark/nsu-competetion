@@ -1,0 +1,5 @@
+# Profile "json": one JSON object per log line (for Loki / Grafana Alloy). Enabled in compose.yaml.
+logging:
+  structured:
+    format:
+      console: logstash
