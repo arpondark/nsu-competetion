@@ -8,7 +8,7 @@ import {
   WORK_ORDER_LABELS,
   findBannedWords,
 } from "../lib/wording";
-import { MOCK_ASSESSMENTS } from "../lib/mocks";
+import { actionLabel } from "../lib/operations";
 
 describe("wording discipline", () => {
   test("approved risk labels contain no banned words", () => {
@@ -36,19 +36,11 @@ describe("wording discipline", () => {
     );
   });
 
-  test("mock assessments contain no banned words in UI-facing text", () => {
-    for (const item of MOCK_ASSESSMENTS) {
-      expect(findBannedWords(item.recommended_action)).toEqual([]);
-      for (const ev of item.evidence) {
-        expect(findBannedWords(ev.text)).toEqual([]);
-      }
-      for (const caveat of item.caveats) {
-        expect(findBannedWords(caveat)).toEqual([]);
-      }
-      if (item.explanation?.en) {
-        expect(findBannedWords(item.explanation.en)).toEqual([]);
-      }
-    }
+  test("operator recommendations keep verification-first wording", () => {
+    const labels = ["manual_review", "meter_audit", "citizen_report_verification", "repair_follow_up"]
+      .map(actionLabel);
+    expect(labels).toEqual(["Review evidence manually", "Audit meter and billing", "Verify citizen reports", "Follow up on repair"]);
+    for (const label of labels) expect(findBannedWords(label)).toEqual([]);
   });
 
   test("findBannedWords catches prohibited terms", () => {

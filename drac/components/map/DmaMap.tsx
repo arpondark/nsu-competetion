@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { LEGEND, type MapViewProps } from "./mapModel";
 
 const Loading = () => (
-  <div className="h-full w-full animate-pulse bg-[#E4EAE2] motion-reduce:animate-none" aria-hidden="true" />
+  <div className="h-full w-full animate-pulse bg-[#E2E8F0] motion-reduce:animate-none" aria-hidden="true" />
 );
 
 // Leaflet touches `window`, so the map renders on the client only.
@@ -29,7 +29,7 @@ export function MapLegend() {
   return (
     <ul
       aria-label="Map legend"
-      className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-md bg-white/95 px-3 py-2 text-[13px] text-[#26343B] shadow-sm"
+      className="flex flex-wrap gap-x-4 gap-y-1.5 px-3.5 py-2.5 text-[11px] text-[#536579]"
     >
       {LEGEND.map((t) => (
         <li key={t.label} className="inline-flex items-center gap-1.5">

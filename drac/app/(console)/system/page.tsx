@@ -15,7 +15,7 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import { demoFusionFailure, fetchRuns, fetchSystemExtras, fetchSystemStatus, runRanking, toggleEngineRole } from "@/lib/api";
+import { demoFusionFailure, fetchRuns, fetchSystemStatus, runRanking, toggleEngineRole } from "@/lib/api";
 import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
 import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
 import { ENGINE_ROLE_NAMES, ENGINE_ROLE_STATUS_LABELS } from "@/lib/wording";
@@ -33,7 +33,6 @@ export default function SystemPage() {
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState<EngineRoleName | "fusion" | null>(null);
   const status = useQuery({ queryKey: queryKeys.systemStatus, queryFn: fetchSystemStatus, refetchInterval: POLL_INTERVAL_MS });
-  const extras = useQuery({ queryKey: queryKeys.systemExtras, queryFn: fetchSystemExtras, refetchInterval: POLL_INTERVAL_MS });
   const runs = useQuery({ queryKey: queryKeys.runs, queryFn: fetchRuns, refetchInterval: POLL_INTERVAL_MS });
 
   const action = useMutation({
@@ -60,7 +59,8 @@ export default function SystemPage() {
       />
       {status.isError && <Alert severity="error">Stale view: the last refresh failed.</Alert>}
       {action.isError && <Alert severity="error">Not applied: {action.error.message}</Alert>}
-      {s.fallback_used && <Alert severity="warning">The fallback ranker produced the current queue. Every area needs manual review. Run the ranking again to return to fusion.</Alert>}
+      {s.fallback_used && <Alert severity="warning">The queue shows the last verified ranking. Predictions are stale.</Alert>}
+      {s.intelligence_status === "unavailable" && <Alert severity="error">No verified intelligence is available.</Alert>}
       {s.last_error && <Alert severity="error">Last engine error: {s.last_error}</Alert>}
 
       <Section title="Intelligence roles" note="Switch a role off to show that fusion carries on with the others and says what is missing.">
@@ -93,7 +93,7 @@ export default function SystemPage() {
       </Section>
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <Section title="Pressure feeds" note="Areas without a sensor are ranked on flow and reports only.">
+        <Section title="Pressure feeds" note="Feed status is reported separately from pressure observations.">
           {s.feeds.length === 0 ? <Empty>No sensor feeds reported.</Empty> : (
             <TableContainer>
               <Table size="small">
@@ -115,14 +115,14 @@ export default function SystemPage() {
 
         <Section title="Data and services">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 px-4 py-3 text-[13.5px] sm:grid-cols-3">
-            {Object.entries(extras.data?.data_counts ?? {}).map(([k, v]) => (
+            {Object.entries(s?.data_counts ?? {}).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-2 border-b border-base-300 py-1"><dt className="capitalize text-secondary">{k.replace(/_/g, " ")}</dt><dd className="font-bold">{v}</dd></div>
             ))}
           </dl>
           <div className="space-y-1 border-t border-base-300 px-4 py-3 text-[13.5px]">
-            <p>Language model wording: {extras.data?.llm?.enabled ? `on (${extras.data.llm.model})` : "off, template text is used"}</p>
-            {extras.data?.llm?.last_error && <p className="text-warning">Last model error: {extras.data.llm.last_error}</p>}
-            {extras.data?.data_note && <p><strong>Data note:</strong> {extras.data.data_note}</p>}
+            <p>Language model wording: {s?.llm?.enabled ? `on (${s.llm.model})` : "off, template text is used"}</p>
+            {s?.llm?.last_error && <p className="text-warning">Last model error: {s.llm.last_error}</p>}
+            {s?.data_note && <p><strong>Data note:</strong> {s.data_note}</p>}
             <p>Logs and dashboards: <a className="text-primary underline" href="http://localhost:3030" target="_blank" rel="noreferrer">Grafana on port 3030</a> (Docker Compose stack).</p>
           </div>
         </Section>

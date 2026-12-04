@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
-import { Atkinson_Hyperlegible, Noto_Sans_Bengali } from "next/font/google";
+import { Inter, Noto_Sans_Bengali } from "next/font/google";
 import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 
-const atkinson = Atkinson_Hyperlegible({
-  weight: ["400", "700"],
+const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-atkinson",
+  variable: "--font-inter",
   display: "swap",
 });
 
@@ -19,14 +18,14 @@ const notoBengali = Noto_Sans_Bengali({
 });
 
 export const metadata: Metadata = {
-  title: "Water Loss Command · Night control room",
+  title: "Water Loss Command · Operations console",
   description:
     "Operator console for ranking District Metered Areas by water-loss evidence, confidence and sensor freshness.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-theme="control" className={`${atkinson.variable} ${notoBengali.variable} h-full antialiased`}>
+    <html lang="en" data-theme="control" className={`${inter.variable} ${notoBengali.variable} h-full antialiased`}>
       <body className="min-h-full">
         <AppRouterCacheProvider options={{ enableCssLayer: true }}>
           <Providers>{children}</Providers>

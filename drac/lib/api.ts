@@ -51,7 +51,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     let message = text || `Request failed (${res.status})`;
     try {
       const j = JSON.parse(text);
-      message = j.message ?? j.detail ?? j.error ?? message;
+      message = j.error?.message ?? j.message ?? j.detail ?? (typeof j.error === "string" ? j.error : message);
     } catch {
       /* plain-text error body */
     }
@@ -88,10 +88,14 @@ async function rawCases(): Promise<BackendCase[]> {
 /* ---- Queue ---- */
 
 export async function fetchPriorities(): Promise<PrioritiesResponse> {
+  return fetchRanking(rawCases().catch(() => []));
+}
+
+async function fetchRanking(caseRequest: Promise<BackendCase[]>): Promise<PrioritiesResponse> {
   const [raw, dmas, cases] = await Promise.all([
     requestJson<unknown>("/api/v1/priorities"),
     dmasOrEmpty(),
-    rawCases().catch(() => [] as BackendCase[]),
+    caseRequest,
   ]);
   const openCaseByDma = new Map(
     cases.filter((c) => c.status?.toUpperCase() !== "CLOSED").map((c) => [c.dma_id, c.case_id])
@@ -113,14 +117,14 @@ export async function fetchCrews(): Promise<CrewsResponse> {
 /* ---- Cases ---- */
 
 export async function fetchCases(): Promise<CaseRecord[]> {
+  const request = rawCases();
   const [raw, prios, dmas] = await Promise.all([
-    requestJson<unknown[]>("/api/v1/cases"),
-    fetchPriorities().catch(() => null),
+    request,
+    fetchRanking(request).catch(() => null),
     dmasOrEmpty(),
   ]);
-  if (raw.length && isUiCase(raw[0])) return raw as CaseRecord[];
   const byDma = new Map(prios?.items.map((a) => [a.dma_id, a]) ?? []);
-  return (raw as BackendCase[]).map((c) => adaptCase(c, byDma.get(c.dma_id), dmas));
+  return raw.map((c) => adaptCase(c, byDma.get(c.dma_id), dmas));
 }
 
 export async function fetchCase(caseId: string): Promise<CaseRecord> {
@@ -166,18 +170,8 @@ export interface IngestBatch {
   rejected: number;
 }
 
-export interface SystemExtras {
-  llm?: { enabled?: boolean; model?: string; last_error?: string | null };
-  data_counts?: Record<string, number>;
-  data_note?: string;
-  last_run?: { duration_ms?: number; trigger?: string; last_persist_error?: string | null };
-}
-
 export const fetchRuns = () => requestJson<RankingRun[]>("/api/v1/system/runs");
 export const fetchBatches = () => requestJson<IngestBatch[]>("/api/v1/ingest/batches");
-/** Status fields the shared status type does not carry (language model, data counts, last run). */
-export const fetchSystemExtras = () => requestJson<SystemExtras>("/api/v1/system/status");
-
 /** Resilience demo: make the next fusion run fail, then run it, so the fallback ranker takes over. */
 export async function demoFusionFailure(): Promise<void> {
   await requestJson<unknown>("/api/v1/admin/fusion/fail-next", { method: "POST" });
@@ -242,6 +236,15 @@ export function getAuditExportUrl(): string {
 
 /* ---- Ingest ---- */
 
+export interface ReplayScenario {
+  id: string;
+  title: string;
+  description: string;
+  affected_dma_ids: string[];
+}
+
+export const fetchScenarios = () => requestJson<ReplayScenario[]>("/api/v1/ingest/scenarios");
+
 export async function replayScenario(scenarioId: string): Promise<IngestResult> {
   const raw = await requestJson<unknown>(
     `/api/v1/ingest/scenario/${encodeURIComponent(scenarioId)}`,
@@ -250,12 +253,8 @@ export async function replayScenario(scenarioId: string): Promise<IngestResult> 
   return adaptIngestResult(raw);
 }
 
-export async function resetBaseline(): Promise<{ status: string; reset_at: string }> {
-  const raw = await requestJson<{ clock?: string; reset_at?: string; status?: string }>(
-    "/api/v1/ingest/reset",
-    { method: "POST" }
-  );
-  return { status: raw.status ?? "reset", reset_at: raw.reset_at ?? raw.clock ?? "" };
+export async function resetBaseline(): Promise<{ clock: string; run_id: string | null; intelligence_status: string }> {
+  return requestJson("/api/v1/ingest/reset", { method: "POST" });
 }
 
 export async function uploadIngestFiles(files: File[]): Promise<IngestResult> {

@@ -1,127 +1,93 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import Alert from "@mui/material/Alert";
-import Button from "@mui/material/Button";
-import { fetchCases, fetchCrews, fetchPriorities } from "@/lib/api";
+import { ArrowDownRight, ArrowRight, ClipboardList, Droplet, Gauge, MapPin } from "lucide-react";
+import { DmaMap, MapLegend, useReducedMotion } from "@/components/map/DmaMap";
+import { MetricPlot } from "@/components/dma/MetricPlot";
+import { SkeletonRows } from "@/components/ui/primitives";
+import { fetchSystemStatus } from "@/lib/api";
+import { actionLabel, assessmentDataLabel, confidence, feedLabel, number } from "@/lib/operations";
 import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
-import { formatDhakaDateTime } from "@/lib/time";
-import { QueueTable } from "@/components/dashboard/QueueTable";
-import { CaseBrief } from "@/components/dashboard/CaseBrief";
-import { CrewBoard } from "@/components/dashboard/CrewBoard";
-import { Empty, PageHead, Panel, SkeletonRows } from "@/components/ui/primitives";
+import { formatRiskType } from "@/lib/wording";
+import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
+import { useOperations } from "@/lib/useOperations";
 
-export default function DashboardPage() {
-  const priorities = useQuery({ queryKey: queryKeys.priorities, queryFn: fetchPriorities, refetchInterval: POLL_INTERVAL_MS });
-  const casesQ = useQuery({ queryKey: queryKeys.cases, queryFn: fetchCases, refetchInterval: POLL_INTERVAL_MS });
-  const crewsQ = useQuery({ queryKey: queryKeys.crews, queryFn: fetchCrews, refetchInterval: POLL_INTERVAL_MS });
-  const [picked, setPicked] = useState<string>();
-
-  const data = priorities.data;
-  if (!data) {
-    return (
-      <Panel>
-        {priorities.isError ? (
-          <Alert severity="error" action={<Button color="inherit" onClick={() => priorities.refetch()}>Retry now</Button>}>
-            Couldn&apos;t load the ranking, so nothing is shown. Retrying every 10 s.
-          </Alert>
-        ) : (
-          <SkeletonRows rows={8} />
-        )}
-      </Panel>
-    );
-  }
-
-  const items = data.items;
-  const cases = casesQ.data ?? [];
-  const openCases = cases.filter((c) => c.status !== "closed");
-  const selected = items.find((a) => a.dma_id === picked) ?? items[0];
-  const degraded = items.filter((a) => ["stale", "offline"].includes(a.data_freshness.pressure_feed));
-  const crews = crewsQ.data?.crews ?? [];
-  const free = crews.filter((c) => c.status === "available");
-  const slotsLeft = free.reduce((n, c) => n + c.jobs_left, 0);
-  const waiting = items.filter((a) => a.crew_suggestion && !a.crew_suggestion.crew_id);
-
-  const figures = [
-    { label: "Need human review", value: items.filter((a) => a.review_required).length, of: `of ${data.total_dmas} areas`, tone: "text-error" },
-    { label: "Suspected leaks", value: items.filter((a) => a.risk_type === "suspected_leak").length, of: "verify before excavation", tone: "text-warning" },
-    { label: "Late or missing pressure", value: degraded.length, of: degraded.map((a) => a.dma_id.replace("DMA-", "")).join(", ") || "all feeds current", tone: "" },
-    { label: "Open cases", value: casesQ.data ? openCases.length : "–", of: casesQ.data ? `${openCases.filter((c) => c.status === "open").length} not yet assigned` : "case list unavailable", tone: "" },
-    {
-      label: "Crews free now",
-      value: crewsQ.data ? free.length : "–",
-      of: crewsQ.data ? `${slotsLeft} job slot${slotsLeft === 1 ? "" : "s"} left · ${waiting.length} area${waiting.length === 1 ? "" : "s"} waiting` : "crew list unavailable",
-      tone: free.length ? "text-success" : "text-error",
-    },
+export default function Overview() {
+  const [selected, setSelected] = useState<string | null>(null);
+  const { priorities, directory, details, records, items, areas } = useOperations();
+  const { data: status } = useQuery({ queryKey: queryKeys.systemStatus, queryFn: fetchSystemStatus, refetchInterval: POLL_INTERVAL_MS });
+  const reducedMotion = useReducedMotion();
+  const selectedId = selected ?? items[0]?.dma_id ?? areas[0]?.dma_id ?? null;
+  const picked = items.find((row) => row.dma_id === selectedId);
+  const detail = records.find((row) => row.dma_id === selectedId);
+  const latest = detail?.metrics?.at(-1);
+  const latestBalances = records.flatMap(row => {
+    const value = row.metrics?.at(-1)?.apparent_loss;
+    return value == null ? [] : [value];
+  });
+  const workOrders = new Set(records.flatMap(row => row.work_orders.filter(wo => wo.status !== "closed").map(wo => wo.wo_id)));
+  const totalAreas = directory.data?.size;
+  const fullyLoaded = totalAreas != null && details.length === totalAreas && details.every(row => row.isSuccess);
+  const highPriority = items.filter(row => row.priority_score != null && row.priority_score >= 70).length;
+  const first = items[0];
+  const kpis = [
+    { label: "Monitored DMAs", value: number(totalAreas), note: "District metered areas", icon: MapPin },
+    { label: "High-priority investigations", value: priorities.data ? number(highPriority) : "—", note: "Priority score ≥ 70 / 100", icon: Gauge },
+    { label: "Apparent water-balance discrepancy", value: latestBalances.length ? number(latestBalances.reduce((sum, reading) => sum + reading, 0)) : "—", unit: "kL", note: latestBalances.length ? `Signed total · latest reading in ${latestBalances.length}/${totalAreas ?? "—"} DMAs` : "Inflow minus metered consumption", icon: Droplet },
+    { label: "Open work orders", value: fullyLoaded ? number(workOrders.size) : "—", note: "Includes work in progress", icon: ClipboardList },
   ];
 
-  return (
-    <div className="space-y-4">
-      <PageHead
-        title="Control room dashboard"
-        note={`Which area to investigate first, and why. Ranking as of ${formatDhakaDateTime(data.as_of)}.`}
-        actions={<Button variant="outlined" component={Link} href="/data">Replay a scenario</Button>}
-      />
-
-      {priorities.isError && (
-        <Alert severity="error">Stale view: the last refresh failed. This is the ranking from {formatDhakaDateTime(data.as_of)}.</Alert>
-      )}
-
-      <HowItWorks />
-
-      <div className="stats stats-vertical w-full border border-base-300 bg-base-100 md:stats-horizontal">
-        {figures.map((f) => (
-          <div key={f.label} className="stat px-4 py-2.5">
-            <div className="stat-title text-[13px] text-secondary">{f.label}</div>
-            <div className={`stat-value text-[26px] ${f.tone}`}>{f.value}</div>
-            <div className="stat-desc truncate text-secondary">{f.of}</div>
-          </div>
-        ))}
-      </div>
-
-      {items.length === 0 ? (
-        <Panel>
-          <Empty>No areas are ranked yet. Replay a scenario from Data & scenarios.</Empty>
-        </Panel>
-      ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_390px] 2xl:grid-cols-[minmax(0,1fr)_470px]">
-          <div className="min-w-0 space-y-4">
-            <QueueTable items={items} cases={cases} selectedId={selected?.dma_id} onSelect={setPicked} />
-            <CrewBoard items={items} />
-          </div>
-          {selected && (
-            <div className="min-w-0 xl:sticky xl:top-2 xl:max-h-[calc(100vh-1rem)] xl:overflow-y-auto">
-              <CaseBrief key={selected.dma_id} a={selected} record={openCases.find((c) => c.dma_id === selected.dma_id)} />
-            </div>
-          )}
-        </div>
-      )}
+  return <div className="ops-stack">
+    <div className="ops-heading"><div><h1>Operations overview</h1><p>Prioritize district investigations and review the evidence behind each action.</p></div>
+      <Link href="/replay" className="ops-outline">Open scenario replay <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
-  );
-}
-
-/** The case workflow in one line, so a new operator knows what to click. */
-function HowItWorks() {
-  const steps = [
-    { n: 1, t: "Pick an area", d: "Top of the list = investigate first. Click a row to see why." },
-    { n: 2, t: "Open the case", d: "“Work case” on the right. Read the evidence and caveats." },
-    { n: 3, t: "Assign a free crew", d: "Only crews marked Free can be assigned. That uses one of their job slots." },
-    { n: 4, t: "Crew works it", d: "Crew lead acknowledges, then starts field work." },
-    { n: 5, t: "Close with result", d: "The crew’s slot is freed at once and the ranking refreshes." },
-  ];
-  return (
-    <ol className="grid gap-px overflow-hidden rounded-box border border-base-300 bg-base-300 sm:grid-cols-5" aria-label="How to work a case">
-      {steps.map((s) => (
-        <li key={s.n} className="flex gap-2.5 bg-base-100 px-3 py-2.5">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-bold text-primary-content">{s.n}</span>
-          <div>
-            <div className="text-[13.5px] font-bold">{s.t}</div>
-            <div className="text-[12.5px] leading-snug text-secondary">{s.d}</div>
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
+    <div className="ops-kpis" aria-label="Operational summary">
+      {kpis.map(({ label, value, unit, note, icon: Icon }) => <section className="ops-kpi" key={label}><div><span>{label}</span><Icon size={16} aria-hidden="true" /></div><strong>{value} {unit && value !== "—" && <small>{unit}</small>}</strong><p>{note}</p></section>)}
+    </div>
+    <div className="ops-workspace">
+      <section className="ops-panel ops-ranked">
+        <div className="ops-section-head"><div><h2>Ranked investigations</h2><p>{priorities.data ? `Ranked at ${formatDhakaDateTime(priorities.data.as_of)}` : "Verified intelligence queue"}</p></div><Link className="ops-text-link" href="/cases">Investigation desk <ArrowRight size={14} /></Link></div>
+        {first && <div className="ops-leading"><ArrowDownRight size={17} aria-hidden="true" /><span><strong>Rank {first.rank} · {first.dma_name ?? first.dma_id}</strong><span>{formatRiskType(first.risk_type)} · {actionLabel(first.recommended_action)}</span></span></div>}
+        {priorities.isPending ? <SkeletonRows rows={8} /> : !items.length ? <div className="ops-empty">{priorities.isError ? "No verified ranking is available." : "No districts have been ranked yet."}</div> :
+          <div className="ops-table-scroll" tabIndex={0} role="region" aria-label="Ranked investigations table">
+            <table className="ops-table overview-table"><thead><tr><th scope="col">Rank</th><th scope="col">DMA</th><th scope="col">Detected pattern</th><th scope="col">Priority</th><th scope="col">Confidence</th><th scope="col">Recommended action</th><th scope="col">Data status</th></tr></thead>
+            <tbody>{items.map(row => <tr key={row.dma_id} data-selected={row.dma_id === selectedId} onClick={() => setSelected(row.dma_id)}>
+              <td className="rank-cell">{row.rank}</td>
+              <td><button type="button" className="dma-picker" aria-pressed={row.dma_id === selectedId} onClick={() => setSelected(row.dma_id)}>{row.dma_name ?? row.dma_id}</button><small>{row.dma_id}</small><small className="mobile-evidence">{formatRiskType(row.risk_type)} · {confidence(row.confidence)} confidence</small></td>
+              <td>{formatRiskType(row.risk_type)}</td><td className="score-cell">{number(row.priority_score)}</td><td>{confidence(row.confidence)}</td>
+              <td>{actionLabel(row.recommended_action)}</td><td><span className="ops-tag" data-tone={assessmentDataLabel(row, priorities.isError || priorities.data?.stale) === "Current snapshot" ? "good" : assessmentDataLabel(row) === "Pressure offline" ? "bad" : assessmentDataLabel(row) === "Stale pressure" || priorities.data?.stale ? "warn" : undefined}>{assessmentDataLabel(row, priorities.isError || priorities.data?.stale)}</span></td>
+            </tr>)}</tbody></table>
+          </div>}
+      </section>
+      <section className="ops-panel network-panel">
+        <div className="ops-section-head"><div><h2>Network map</h2><p>Organizer coordinates and boundaries</p></div><Link href="/map" className="icon-control" aria-label="Open DMA Intelligence"><ArrowRight size={17} /></Link></div>
+        <div className="ops-map" aria-label="Map of monitored districts">
+          {areas.length ? <DmaMap areas={areas} selectedId={selectedId} onSelect={setSelected} reduceMotion={reducedMotion} /> : <div className="ops-empty">{directory.isError ? "District coordinates unavailable." : "Loading network map…"}</div>}
+        </div>
+        <MapLegend />
+        {selectedId && <div className="network-selection"><span><strong>{selectedId}</strong><small>{feedLabel(picked?.data_freshness.pressure_feed)}{detail?.critical_sites?.length ? ` · ${detail.critical_sites.map(site => site.name).join(", ")}` : ""}</small></span><Link href={`/dma/${selectedId}`} className="ops-text-link">Details <ArrowRight size={14} /></Link></div>}
+      </section>
+    </div>
+    {selectedId && <div className="ops-stack" id="selected-evidence">
+      <div className="ops-heading compact-heading"><div><h2>{detail?.dma_name ?? picked?.dma_name ?? selectedId}</h2><p>{selectedId} · selected district</p></div><Link className="ops-outline" href={`/dma/${selectedId}`}>View full intelligence <ArrowRight size={14} /></Link></div>
+      <div className="ops-workspace">
+        {detail ? <MetricPlot detail={detail} compact /> : <div className="ops-panel"><div className="ops-section-head"><h2>Minimum night flow</h2></div>{details.some(row => row.isPending) ? <SkeletonRows rows={3} /> : <div className="ops-empty">Historical readings unavailable.</div>}</div>}
+        <section className="ops-panel">
+          <div className="ops-section-head"><h2>Evidence and next action</h2></div>
+          <dl className="ops-readings">
+            <div><dt>Latest night flow</dt><dd>{latest?.nf == null ? "Unavailable" : `${number(latest.nf)} kL/h`}</dd></div>
+            <div><dt>Apparent discrepancy</dt><dd>{latest?.apparent_loss == null ? "Unavailable" : `${number(latest.apparent_loss)} kL`}</dd></div>
+            <div><dt>Observation time</dt><dd title={formatUtcTooltip(latest?.ts)}>{formatDhakaDateTime(latest?.ts)}</dd></div>
+            <div><dt>Prior night-flow median</dt><dd>{detail?.night_flow_series.at(-1)?.baseline_median_kl_h == null ? "Unavailable" : `${number(detail.night_flow_series.at(-1)?.baseline_median_kl_h)} kL/h`}</dd></div>
+            <div><dt>Temporal / Hydraulic / Citizen NLP</dt><dd>{[picked?.scores.water_anomaly, picked?.scores.hydraulic, picked?.scores.complaint].map(number).join(" / ")}</dd></div>
+            <div><dt>Reason</dt><dd>{picked ? picked.confidence_reasons[0]?.replaceAll("_", " ") || formatRiskType(picked.risk_type) : "No assessment"}</dd></div>
+            <div><dt>Recommended action</dt><dd>{actionLabel(picked?.recommended_action)}</dd></div>
+          </dl>
+        </section>
+      </div>
+    </div>}
+    <p className="ops-footnote">{status?.data_note ?? "Organizer replay environment."} High-priority threshold is a display filter. Investigation risk is a triage score.</p>
+  </div>;
 }

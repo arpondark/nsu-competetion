@@ -3,13 +3,12 @@
 import "leaflet/dist/leaflet.css";
 import React, { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
-import { MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { CircleMarker, GeoJSON, MapContainer, Marker, TileLayer, Tooltip, useMap } from "react-leaflet";
 import {
   DHAKA_CENTER,
   PIN_ANCHOR,
   PIN_SIZE,
   areaBounds,
-  boundaryRings,
   pinHtml,
   toneFor,
   type MapArea,
@@ -50,7 +49,6 @@ function FitAndFollow({ areas, selectedId, reduceMotion }: Omit<MapViewProps, "o
 
 function AreaLayer({ area, selected, onSelect }: { area: MapArea; selected: boolean; onSelect: () => void }) {
   const tone = toneFor(area.assessment);
-  const rings = boundaryRings(area.boundary).map((r) => r.map((p) => [p.lat, p.lng] as [number, number]));
   const icon = useMemo(
     () =>
       L.divIcon({
@@ -61,14 +59,14 @@ function AreaLayer({ area, selected, onSelect }: { area: MapArea; selected: bool
       }),
     [area, selected]
   );
-  const label = `${area.dma_id} ${area.name}: ${tone.label}`;
+  const label = `${area.dma_id} ${area.name}: ${tone.label}${area.assessment ? `, pressure feed ${area.assessment.data_freshness.pressure_feed === "none" ? "unknown" : area.assessment.data_freshness.pressure_feed}` : ""}`;
 
   return (
     <>
-      {rings.length > 0 && (
-        <Polygon
-          positions={rings}
-          pathOptions={{
+      {area.boundary && (
+        <GeoJSON
+          data={area.boundary}
+          style={{
             color: tone.color,
             weight: selected ? 3 : 1.5,
             fillColor: tone.fill,
@@ -77,6 +75,11 @@ function AreaLayer({ area, selected, onSelect }: { area: MapArea; selected: bool
           eventHandlers={{ click: onSelect }}
         />
       )}
+      {selected && area.criticalSites?.map((site) => (
+        <CircleMarker key={site.site_id} center={[site.lat, site.lon]} radius={5} pathOptions={{ color: "#2563eb", fillColor: "white", fillOpacity: 1, weight: 2 }}>
+          <Tooltip>{site.name} · {site.site_type.replaceAll("_", " ")}</Tooltip>
+        </CircleMarker>
+      ))}
       <Marker
         position={[area.lat, area.lng]}
         icon={icon}
@@ -99,7 +102,7 @@ export default function OsmDmaMap({ areas, selectedId, onSelect, reduceMotion }:
     <MapContainer
       center={[DHAKA_CENTER.lat, DHAKA_CENTER.lng]}
       zoom={12}
-      scrollWheelZoom
+      scrollWheelZoom={false}
       zoomAnimation={!reduceMotion}
       className="h-full w-full"
       attributionControl

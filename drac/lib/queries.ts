@@ -9,7 +9,7 @@ export const queryKeys = {
   caseExplanation: (caseId: string) => ["case", caseId, "explanation"] as const,
   systemStatus: ["system", "status"] as const,
   runs: ["system", "runs"] as const,
-  systemExtras: ["system", "extras"] as const,
   batches: ["ingest", "batches"] as const,
   rejects: ["ingest", "rejects"] as const,
+  scenarios: ["ingest", "scenarios"] as const,
 };

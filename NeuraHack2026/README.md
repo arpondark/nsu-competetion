@@ -283,6 +283,7 @@ records who decided what, and when.
 | POST | `/cases/{id}/transition` | `{"action","crew_id","note","resolution_code","evidence_reviewed"}` |
 | GET | `/cases/{id}/explanation?lang=` | `{text, kind, numbers_checked, template, fallback_reason}` |
 | GET | `/cases/audit/export` | CSV of all audit rows |
+| GET | `/ingest/scenarios` | Available replay scenarios and their affected DMAs |
 | POST | `/ingest/upload` | multipart `files` (`.csv` / `.json`) → per-file accepted/rejected |
 | POST | `/ingest/scenario/{a\|b\|c\|d\|e\|holdout}?now=` | Replay a scenario (sets the clock, reruns) |
 | POST | `/ingest/reset` | Back to the baseline (rejects kept) |

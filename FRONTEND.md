@@ -159,6 +159,7 @@ Types mirror the backend JSON. `DmaAssessment` is defined in the intelligence sp
 | Cases | `GET /api/v1/cases`, `POST /api/v1/cases/{id}/transition` | after action |
 | Explanation | `GET /api/v1/cases/{id}/explanation` | on open; never blocks the page |
 | Audit export | `GET /api/v1/cases/audit/export` | on click (download) |
+| Replay scenarios | `GET /api/v1/ingest/scenarios` | on page open; definitions and affected DMAs come from the backend |
 | Scenario replay | `POST /api/v1/ingest/scenario/{id}` | then invalidate everything |
 | Reset | `POST /api/v1/ingest/reset` | then invalidate everything |
 | Upload | `POST /api/v1/ingest/upload` (multipart, many files) | then invalidate everything |

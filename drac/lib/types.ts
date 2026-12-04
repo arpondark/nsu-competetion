@@ -11,6 +11,13 @@ export type RiskType =
   | "pressure_issue"
   | "demand_surge"
   | "report_driven_suspicion"
+  | "suspected_physical_loss"
+  | "billing_artifact"
+  | "citizen_report_cluster"
+  | "legitimate_demand_surge"
+  | "recovery"
+  | "night_flow_only_anomaly"
+  | "insufficient_evidence"
   | "normal";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
@@ -31,7 +38,9 @@ export interface ComponentScores {
   hydraulic: number | null;
   complaint: number | null;
   impact: number | null;
-  urgency: number | null;
+  urgency?: number | null;
+  fused_risk?: number | null;
+  manual_verification?: number | null;
 }
 
 export interface RoleAssessments {
@@ -71,8 +80,69 @@ export interface AlternativeConsidered {
   supported?: string;
 }
 
+export interface ModelEvidence {
+  code: string;
+  source: string;
+  detail: Record<string, unknown>;
+}
+
+export interface ModelResult {
+  score: number | null;
+  reliability: number | null;
+  status: string;
+  observation_timestamp: string | null;
+  detected_patterns: string[];
+  supporting_evidence: ModelEvidence[];
+  contradictory_evidence: ModelEvidence[];
+  missing_evidence: string[];
+  limitations: string[];
+}
+
+export interface PredictionDetail {
+  model_results: Partial<Record<"temporal" | "hydraulic" | "citizen_nlp", ModelResult>>;
+  primary_pattern: string;
+  alternative_hypotheses: string[];
+  effective_role_weights: Record<string, number>;
+  confidence_components: Record<string, unknown>;
+  impact_components: Record<string, unknown>;
+  conflicting_evidence: ModelEvidence[];
+  supporting_evidence: ModelEvidence[];
+  review_reasons: string[];
+  degraded: boolean;
+}
+
+export interface MetricReading {
+  ts: string;
+  nf: number | null;
+  inflow: number | null;
+  consumption: number | null;
+  apparent_loss: number | null;
+  flags?: string[] | null;
+  is_synthetic: boolean;
+  source?: string;
+}
+
+export interface CriticalSite {
+  site_id: string;
+  name: string;
+  site_type: string;
+  dma_id: string;
+  lat: number;
+  lon: number;
+}
+
+export interface CitizenReading {
+  report_id: string;
+  root_id: string | null;
+  text?: string | null;
+  theme?: string | null;
+  duplicate_method?: string | null;
+  tentative_duplicate_parent?: string | null;
+}
+
 export interface DataFreshness {
-  metrics_observed_at: string;
+  prediction?: PredictionDetail;
+  metrics_observed_at: string | null;
   pressure_feed: FeedState;
   pressure_last_live_at?: string;
   metric_flags?: string[];
@@ -91,7 +161,7 @@ export interface DmaAssessment {
   zone?: string;
   case_id?: string;
   rank: number;
-  priority_score: number;
+  priority_score: number | null;
   confidence: number;
   confidence_level: ConfidenceLevel;
   confidence_reasons: string[];
@@ -117,6 +187,8 @@ export interface DmaAssessment {
 }
 
 export interface PrioritiesResponse {
+  computed_at?: string;
+  stale?: boolean;
   items: DmaAssessment[];
   as_of: string;
   policy_version: string;
@@ -137,6 +209,7 @@ export type CaseActionType =
   | "acknowledge"
   | "start"
   | "escalate"
+  | "record_note"
   | "close";
 
 export interface CaseRecord {
@@ -149,6 +222,8 @@ export interface CaseRecord {
   /** Crew holding this case; null when none (it is released on close or escalate). */
   crew_id?: string | null;
   sent_to: string | null;
+  assigned_crew_id?: string | null;
+  closed_at?: string | null;
   next_step: string;
   created_at: string;
   updated_at: string;
@@ -173,16 +248,16 @@ export interface NightFlowPoint {
   date: string;
   observed_at: string;
   night_flow_kl_h: number;
-  baseline_median_kl_h: number;
-  baseline_low_kl_h: number;
-  baseline_high_kl_h: number;
+  baseline_median_kl_h: number | null;
+  baseline_low_kl_h: number | null;
+  baseline_high_kl_h: number | null;
   synthetic: boolean;
 }
 
 export interface ApparentLossPoint {
   date: string;
   apparent_loss_kl: number;
-  baseline_kl: number;
+  baseline_kl: number | null;
   billing_batch: boolean;
   synthetic: boolean;
 }
@@ -212,6 +287,9 @@ export interface WorkOrder {
   status: "open" | "in_progress" | "closed";
   opened_at: string;
   sla_hours_left: number | null;
+  closed_at?: string | null;
+  owner?: string | null;
+  resolution?: string | null;
   summary: string;
 }
 
@@ -219,7 +297,7 @@ export interface DmaDetailResponse {
   dma_id: string;
   dma_name: string;
   zone: string;
-  coordinates: { lat: number; lng: number };
+  coordinates: { lat: number; lng: number } | null;
   boundary?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
   population_est?: number;
   assessment: DmaAssessment;
@@ -228,6 +306,10 @@ export interface DmaDetailResponse {
   report_themes: ReportTheme[];
   pressure_events: PressureEvent[];
   work_orders: WorkOrder[];
+  metrics?: MetricReading[];
+  critical_sites?: CriticalSite[];
+  citizen_reports?: CitizenReading[];
+  flag_overlays?: { ts: string; data_quality_flags: string[] }[];
 }
 
 export interface FeedStatusItem {
@@ -236,14 +318,28 @@ export interface FeedStatusItem {
   sensor_id?: string;
   pressure_feed: FeedState;
   pressure_last_live_at?: string;
-  /** Mock-only: the backend reports pressure sensor feeds only. */
-  flow_feed?: FeedState;
-  flow_last_live_at?: string;
-  reports_feed?: FeedState;
-  reports_last_live_at?: string;
+}
+
+export interface CrewAvailability {
+  crew_id: string;
+  crew_name: string;
+  status: string;
+  on_shift: boolean;
+  remaining_capacity: number | null;
+  crew_type?: string;
+  shift?: string;
+  shift_start?: string | null;
+  shift_end?: string | null;
 }
 
 export interface SystemStatusResponse {
+  last_prediction_at?: string | null;
+  data_counts?: Record<string, number>;
+  data_note?: string;
+  llm?: { enabled?: boolean; model?: string; last_error?: string | null };
+  last_run?: { duration_ms?: number; trigger?: string; last_persist_error?: string | null };
+  intelligence_status?: "operational" | "degraded" | "manual_review" | "stale" | "unavailable";
+  crews?: CrewAvailability[];
   status: "healthy" | "degraded";
   sim_clock_utc: string;
   policy_version: string;
@@ -275,7 +371,15 @@ export interface RejectRow {
   rejected_at: string;
 }
 
+export interface ReplayCheckpoint {
+  as_of: string;
+  run_id: string | null;
+  intelligence_status: string;
+  items: { dma_id: string; rank: number; primary_pattern: string; recommended_action: string }[];
+}
+
 export interface IngestResult {
+  checkpoints?: ReplayCheckpoint[];
   scenario_id?: string;
   total_accepted: number;
   total_rejected: number;

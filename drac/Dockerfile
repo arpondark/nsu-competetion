@@ -1,5 +1,5 @@
 # Next.js frontend. Dependencies installed with Bun (bun.lock), build and run on Node 22.
-FROM oven/bun:1 AS deps
+FROM oven/bun:1.4.4 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -16,9 +16,9 @@ RUN npx next build
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-ARG BACKEND_URL=http://backend:8080
-ENV BACKEND_URL=$BACKEND_URL
-COPY --from=build /app ./
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+COPY --from=build /app/public ./public
 EXPOSE 3000
-CMD ["npx", "next", "start", "-p", "3000", "-H", "0.0.0.0"]
+CMD ["node", "server.js"]

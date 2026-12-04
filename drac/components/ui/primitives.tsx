@@ -51,7 +51,7 @@ export function Section({
     <Panel className={`min-w-0 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-base-300 px-4 py-2.5">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-bold">{title}</h2>
+          <h2 className="text-[16px] font-semibold">{title}</h2>
           {note && <p className="text-[13px] text-secondary">{note}</p>}
         </div>
         {actions}
@@ -65,7 +65,7 @@ export function PageHead({ title, note, actions }: { title: React.ReactNode; not
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-[22px] font-bold leading-tight">{title}</h1>
+        <h1 className="text-[27px] font-semibold tracking-tight leading-tight">{title}</h1>
         {note && <p className="text-[14px] text-secondary">{note}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

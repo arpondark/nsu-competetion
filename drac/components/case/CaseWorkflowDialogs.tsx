@@ -33,7 +33,7 @@ export interface ActionPayload {
 
 const STEPS: CaseStatus[] = ["open", "assigned", "acknowledged", "in_progress", "closed"];
 
-type DialogKind = "assign" | "escalate" | "close" | null;
+type DialogKind = "assign" | "escalate" | "close" | "start" | "acknowledge" | "record_note" | null;
 
 export function CaseActions({
   record,
@@ -79,7 +79,11 @@ export function CaseActions({
   };
 
   const ready =
-    dialog === "assign" ? !!crewId && pickedCrew?.status === "available" && (!review_required || reviewed) : dialog === "escalate" ? !!note.trim() : !!resolution && !!note.trim();
+    dialog === "assign"
+      ? !!crewId && pickedCrew?.status === "available" && (!review_required || reviewed)
+      : dialog === "close"
+        ? !!resolution && !!note.trim()
+        : !!note.trim();
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,13 +92,15 @@ export function CaseActions({
       onTransition({ action: "assign", crew_id: crewId, note: note.trim() || "Assigned from the console", evidence_reviewed: reviewed });
     } else if (dialog === "escalate") {
       onTransition({ action: "escalate", note: note.trim() });
-    } else {
+    } else if (dialog === "close") {
       onTransition({ action: "close", resolution_code: resolution, note: note.trim() });
+    } else {
+      onTransition({ action: dialog, note: note.trim() });
     }
     setDialog(null);
   };
 
-  const title = dialog === "assign" ? (review_required ? "Assign for verification" : "Assign crew") : dialog === "escalate" ? "Escalate to supervisor" : "Close case";
+  const title = dialog === "assign" ? (review_required ? "Assign for verification" : "Assign crew") : dialog === "escalate" ? "Escalate to supervisor" : dialog === "start" ? "Record start of field work" : dialog === "acknowledge" ? "Confirm crew acknowledgement" : dialog === "record_note" ? "Record operator action" : "Resolve case";
 
   return (
     <Section title="Case workflow" note={record.next_step}>
@@ -115,18 +121,18 @@ export function CaseActions({
           </Button>
         )}
         {canAcknowledge && (
-          <Button variant="contained" disabled={isPending || role !== "crew_lead"} onClick={() => onTransition({ action: "acknowledge", note: "Crew acknowledged the job" })}>
+          <Button variant="contained" disabled={isPending || role !== "crew_lead"} onClick={() => openDialog("acknowledge")}>
             Acknowledge
           </Button>
         )}
         {canStart && (
-          <Button variant="contained" disabled={isPending} onClick={() => onTransition({ action: "start", note: "Field work started" })}>
-            Start field work
+          <Button variant="contained" disabled={isPending} onClick={() => openDialog("start")}>
+            Record action · Start field work
           </Button>
         )}
         {canClose && (
           <Button variant="outlined" disabled={isPending} onClick={() => openDialog("close")}>
-            Close with result
+            Resolve case
           </Button>
         )}
         {canEscalate && (
@@ -134,6 +140,7 @@ export function CaseActions({
             Escalate
           </Button>
         )}
+        <Button variant="outlined" disabled={isPending} onClick={() => openDialog("record_note")}>Record operator action</Button>
         {s === "closed" && <span className="text-[14px] text-secondary">This case is closed.</span>}
         <span className="ml-auto text-[13px] text-secondary">
           Acting as {OPERATOR_ROLE_LABELS[role]}
@@ -148,6 +155,7 @@ export function CaseActions({
             <div className="space-y-3 pt-1">
               {dialog === "assign" && (
                 <>
+                  <p className="text-[13px]">Required skill: {record.assessment.crew_suggestion?.crew_type?.replaceAll("_", " ") ?? "Review evidence to determine skill"}</p>
                   {review_required && (
                     <div role="alert" className="alert alert-soft alert-warning block text-[13.5px]">
                       <div className="font-bold">Read before assigning</div>
@@ -212,7 +220,7 @@ export function CaseActions({
                 </TextField>
               )}
               <TextField
-                label={dialog === "assign" ? "Note to crew (optional)" : dialog === "escalate" ? "Reason for escalating" : "What was found"}
+                label={dialog === "assign" ? "Note to crew (optional)" : dialog === "escalate" ? "Reason for escalating" : dialog === "close" ? "What was found" : "Operator note"}
                 required={dialog !== "assign"}
                 multiline
                 minRows={3}

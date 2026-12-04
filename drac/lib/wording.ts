@@ -22,11 +22,18 @@ export const RISK_TYPE_LABELS: Record<RiskType, string> = {
   pressure_issue: "Pressure issue",
   demand_surge: "Demand surge",
   report_driven_suspicion: "Reports need verification",
+  suspected_physical_loss: "Suspected physical loss",
+  billing_artifact: "Billing artifact",
+  citizen_report_cluster: "Report cluster needs verification",
+  legitimate_demand_surge: "Legitimate demand surge",
+  recovery: "Repair recovery",
+  night_flow_only_anomaly: "Night flow anomaly",
+  insufficient_evidence: "Insufficient evidence",
   normal: "Normal",
 };
 
 export function formatRiskType(risk: string): string {
-  return RISK_TYPE_LABELS[risk as RiskType] ?? "Unusual pattern";
+  return RISK_TYPE_LABELS[risk as RiskType] ?? risk.replaceAll("_", " ");
 }
 
 export const WORK_ORDER_LABELS: Record<string, string> = {
@@ -62,7 +69,7 @@ export const FEED_STATE_LABELS: Record<FeedState, string> = {
   live: "Live",
   stale: "Stale",
   offline: "Offline",
-  none: "No sensor",
+  none: "No feed data",
 };
 
 export const ENGINE_ROLE_STATUS_LABELS: Record<EngineRoleStatus, string> = {
