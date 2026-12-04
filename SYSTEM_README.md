@@ -369,8 +369,8 @@ Recommendations come from the engine. **Decisions come from people.**
 
 1. A **template** explanation (English and Bangla) is always produced from the evidence text, so every number traces to data.
 2. If `DEEPSEEK_API_KEY` is set, DeepSeek (`deepseek-chat` by default, temperature 0.2) may reword it into plainer
-   language. It is called only from the explanation endpoint, never from the queue. Results are cached per run,
-   DMA and language. The timeout is 5 seconds.
+   language. It is called only from the explanation endpoint, never from the queue. Successful results are cached per run,
+   DMA and language; failed calls are retried on the next request. The timeout is 15 seconds.
 3. **NumberGuard** rejects the reworded text if it contains a number that is not in the evidence (Bangla digits
    converted first), or a banned word (theft, illegal, fraud, confirmed leak). On rejection, timeout or error,
    the template is used.
@@ -564,7 +564,8 @@ no-pause test.
 ```
 nsu-competetion/
   SYSTEM_README.md                 this document
-  README.md                        Docker quick start
+  README.md                        project overview (problem, approach, calculations, architecture)
+  RUN_GUIDE.md                     Docker quick start
   BACKEND.md, FRONTEND.md          specifications
   Intelligence Engine – Implementation Spec (Spring Boot).md
   docker-compose.yml, .env.example

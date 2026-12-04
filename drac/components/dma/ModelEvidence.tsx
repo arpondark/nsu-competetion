@@ -97,7 +97,7 @@ export function ModelEvidencePanels({ assessment }: { assessment: DmaAssessment 
 }
 
 /** Parses a fusion step like "hydraulic stress agrees (+0.2)" or "... (x0.7)". */
-function confidenceStep(reason: string): { text: string; effect: string; tone: "up" | "down" | "base" | "cap" } {
+function confidenceStep(reason: string): { text: string; effect: string; tone: "up" | "down" | "base" | "cap" | "skip" } {
   const m = reason.match(/^(.*)\(([^()]*)\)\s*$/);
   const text = (m ? m[1] : reason).trim();
   const effect = m ? m[2].trim() : "";
@@ -118,7 +118,28 @@ export function FusionEvidence({ assessment: a }: { assessment: DmaAssessment })
   });
   const total = rows.reduce((s, r) => s + (r.points ?? 0), 0);
 
-  const steps = a.confidence_reasons.map(confidenceStep);
+  // Mirrors ConfidenceCalculator: agreement × freshness × completeness, capped at 0.95.
+  // Only the LOWEST freshness factor (feed stale / offline / no sensor / flagged metrics) is applied.
+  const isFreshness = (t: string) => /pressure feed|no pressure sensor|metric data flagged/i.test(t);
+  const mult = (e: string) => Number(e.replace(/^[x×]/, ""));
+  const rawSteps = a.confidence_reasons.map(confidenceStep);
+  const freshVals = rawSteps.filter(st => isFreshness(st.text) && st.tone === "down").map(st => mult(st.effect));
+  const freshness = freshVals.length ? Math.min(...freshVals) : 1;
+  // index of the single freshness step that is applied (the first one with the lowest factor)
+  const appliedFresh = rawSteps.findIndex(st => isFreshness(st.text) && st.tone === "down" && mult(st.effect) === freshness);
+  const steps = rawSteps.map((st, i) =>
+    !(isFreshness(st.text) && st.tone === "down") || i === appliedFresh
+      ? st
+      : { ...st, tone: "skip" as const, effect: `${st.effect} not applied (lower freshness factor used)` });
+  const agreement = rawSteps.reduce((acc, st) => {
+    const base = st.effect.match(/agreement base ([\d.]+)/);
+    if (base) return Number(base[1]);
+    if (st.tone === "up") return acc + Number(st.effect.replace("+", ""));
+    return acc;
+  }, /disagree/.test(a.confidence_reasons.join(" ")) ? 0.5 : /billing-artifact/.test(a.confidence_reasons.join(" ")) ? 0.8 : /within baseline/.test(a.confidence_reasons.join(" ")) ? 0.9 : 0.7);
+  const completenessStep = rawSteps.find(st => /modules unavailable/.test(st.text));
+  const completeness = completenessStep ? mult(completenessStep.effect) : 1;
+  const rawConf = Math.min(1, agreement) * freshness * completeness;
   const supported = a.alternatives_considered.filter(x => x.supported);
   const ruledOut = a.alternatives_considered.filter(x => !x.supported);
 
@@ -171,6 +192,10 @@ export function FusionEvidence({ assessment: a }: { assessment: DmaAssessment })
       {steps.length ? <ol className="confidence-steps">
         {steps.map((s, i) => <li key={i} data-tone={s.tone}><span>{s.text}</span>{s.effect && <b>{s.effect}</b>}</li>)}
       </ol> : <p className="muted-copy">No confidence steps returned.</p>}
+      {!!steps.length && <p className="priority-total">
+        agreement {Math.min(1, agreement).toFixed(2)} × freshness {freshness.toFixed(2)} × completeness {completeness.toFixed(2)} = {rawConf.toFixed(2)}
+        {rawConf > 0.95 ? " → capped at 0.95" : ""} → <b>{confidence(a.confidence)}</b> ({a.confidence_level}: high ≥ 75 %, medium 50–75 %, low &lt; 50 %)
+      </p>}
 
       <h3>How the priority score of {number(a.priority_score)} / 100 was calculated</h3>
       <p className="muted-copy">Priority = sum of (factor score × weight). Policy {a.policy_version}. A factor without data is left out and the remaining weights are scaled up so they still add to 100 %{rows.some(r => r.score == null) ? ` (here: ${rows.filter(r => r.score == null).map(r => r.label.split(" (")[0].toLowerCase()).join(", ")} had no data, so each other weight was divided by ${wsum.toFixed(2)})` : ""}.</p>

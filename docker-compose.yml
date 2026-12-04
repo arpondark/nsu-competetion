@@ -14,7 +14,7 @@
 #   Prometheus http://localhost:9090  (metrics)
 #
 # ALL settings (DeepSeek key, ports, passwords) live in the root .env file (template: .env.example).
-# docker compose reads it automatically. See the root README.md.
+# docker compose reads it automatically. See RUN_GUIDE.md in the repo root.
 
 name: neurahack
 
