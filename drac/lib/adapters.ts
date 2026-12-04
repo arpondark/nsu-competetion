@@ -8,6 +8,7 @@
  */
 import type {
   AuditEntry,
+  MetricReading,
   CaseRecord,
   CaseStatus,
   DmaAssessment,
@@ -19,6 +20,7 @@ import type {
   IngestResult,
   PrioritiesResponse,
   RejectRow,
+  ReplayCheckpoint,
   SystemStatusResponse,
 } from "./types";
 
@@ -34,6 +36,7 @@ export interface DmaSummary {
   lng: number;
   population_est?: number;
   has_boundary: boolean;
+  boundary?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
 }
 
 interface BackendDmaListItem {
@@ -43,6 +46,7 @@ interface BackendDmaListItem {
   centroid: { lat: number; lon: number };
   population_est?: number;
   has_boundary?: boolean;
+  boundary_geojson?: unknown;
 }
 
 export function adaptDmaList(raw: BackendDmaListItem[]): DmaSummary[] {
@@ -54,6 +58,7 @@ export function adaptDmaList(raw: BackendDmaListItem[]): DmaSummary[] {
     lng: d.centroid.lon,
     population_est: d.population_est,
     has_boundary: Boolean(d.has_boundary),
+    boundary: parseBoundary(d.boundary_geojson),
   }));
 }
 
@@ -101,7 +106,7 @@ export function adaptAssessment(
         : undefined,
     data_freshness: {
       ...freshness,
-      metrics_observed_at: freshness.metrics_observed_at ?? raw.computed_at,
+      metrics_observed_at: freshness.metrics_observed_at ?? null,
       pressure_feed: asFeedState(freshness.pressure_feed),
       pressure_last_live_at: freshness.pressure_last_live_at ?? undefined,
     },
@@ -119,7 +124,7 @@ export function placeholderAssessment(dmaId: string, dmaName?: string, nowIso?: 
     dma_id: dmaId,
     dma_name: dmaName,
     rank: 0,
-    priority_score: 0,
+    priority_score: null,
     confidence: 0,
     confidence_level: "low",
     confidence_reasons: ["No assessment has run for this area yet"],
@@ -127,13 +132,13 @@ export function placeholderAssessment(dmaId: string, dmaName?: string, nowIso?: 
     review_required: true,
     recommended_action: "Wait for the next ranking run before acting on this area",
     crew_suggestion: null,
-    scores: { water_anomaly: 0, hydraulic: 0, complaint: 0, impact: 0, urgency: 0 },
+    scores: { water_anomaly: null, hydraulic: null, complaint: null, impact: null, fused_risk: null },
     roles: { temporal: offline, hydraulic: offline, reports: offline },
     evidence: [],
     alternatives_considered: [],
     caveats: ["Not assessed yet: no ranking run has covered this area"],
     human_decides: ["Whether this area needs attention before the next run"],
-    data_freshness: { metrics_observed_at: now, pressure_feed: "none" },
+    data_freshness: { metrics_observed_at: null, pressure_feed: "none" },
     rank_basis_as_of: now,
     fallback_used: false,
     policy_version: "",
@@ -171,6 +176,8 @@ export function adaptPriorities(
   return {
     items,
     as_of: b.sim_now,
+    computed_at: b.computed_at,
+    stale: b.fallback_used,
     policy_version: b.policy_version,
     fallback_used: b.fallback_used,
     total_dmas: dmas.size || items.length,
@@ -182,13 +189,18 @@ export function adaptPriorities(
 /* ------------------------------------------------------------------ */
 
 interface BackendSystemStatus {
+  data_counts?: SystemStatusResponse["data_counts"];
+  data_note?: string;
+  llm?: SystemStatusResponse["llm"];
+  intelligence_status?: SystemStatusResponse["intelligence_status"];
+  crews?: SystemStatusResponse["crews"];
   sim_now: string;
   global_ingest_status: string;
   feeds: { sensor_id: string; dma_id: string; feed_status: string; last_live_at: string | null }[];
   roles: Record<string, { enabled: boolean; last_status_counts: Record<string, number> }>;
   fallback_used: boolean;
   policy_version: string;
-  last_run?: { sim_now?: string; computed_at?: string; last_run_ok?: boolean; last_error?: string | null };
+  last_run?: { sim_now?: string; computed_at?: string; last_run_ok?: boolean; last_error?: string | null; duration_ms?: number; trigger?: string; last_persist_error?: string | null };
 }
 
 /** Disabled, or unavailable for every area → UNAVAILABLE; any area not OK → DEGRADED. */
@@ -246,6 +258,13 @@ export function adaptSystemStatus(raw: unknown, dmas: Map<string, DmaSummary>): 
   return {
     status: degraded ? "degraded" : "healthy",
     sim_clock_utc: b.sim_now,
+    intelligence_status: b.intelligence_status,
+    crews: b.crews,
+    last_prediction_at: b.last_run?.computed_at,
+    data_counts: b.data_counts,
+    data_note: b.data_note,
+    llm: b.llm,
+    last_run: b.last_run,
     policy_version: b.policy_version,
     fallback_used: b.fallback_used,
     degraded_dmas,
@@ -316,7 +335,9 @@ export function adaptCase(
     dma_name: dmaName,
     wo_id: c.wo_id,
     status: lower(c.status, "open") as CaseStatus,
-    owner: c.assigned_crew_id ?? c.owner_role,
+    owner: c.owner_role,
+    assigned_crew_id: c.assigned_crew_id,
+    closed_at: c.closed_at,
     sent_to: c.sent_to,
     next_step: c.next_step,
     created_at: c.created_at,
@@ -356,11 +377,12 @@ function rejectReason(code?: string, detail?: string): string {
 
 export function adaptIngestResult(raw: unknown, ranAt?: string): IngestResult {
   if (raw && typeof raw === "object" && "total_accepted" in raw) return raw as IngestResult;
-  const r = raw as { scenario?: string; files?: BackendIngestFile[]; clock?: string } | BackendIngestFile[];
+  const r = raw as { scenario?: string; files?: BackendIngestFile[]; clock?: string; checkpoints?: ReplayCheckpoint[] } | BackendIngestFile[];
   const files: BackendIngestFile[] = Array.isArray(r) ? r : r.files ?? [];
   const at = (!Array.isArray(r) && r.clock) || ranAt || new Date().toISOString();
   return {
     scenario_id: Array.isArray(r) ? undefined : r.scenario,
+    checkpoints: Array.isArray(r) ? undefined : r.checkpoints,
     total_accepted: files.reduce((s, f) => s + (f.accepted ?? 0), 0),
     total_rejected: files.reduce((s, f) => s + (f.rejected ?? 0), 0),
     files: files.map((f) => ({ filename: f.file_name, accepted: f.accepted, rejected: f.rejected })),
@@ -404,13 +426,7 @@ export function adaptRejects(
 /* DMA detail                                                          */
 /* ------------------------------------------------------------------ */
 
-interface BackendMetric {
-  ts: string;
-  nf: number | null;
-  apparent_loss: number | null;
-  flags?: string[] | null;
-  is_synthetic: boolean;
-}
+type BackendMetric = MetricReading;
 
 interface BackendDmaDetail {
   sim_now?: string;
@@ -424,6 +440,8 @@ interface BackendDmaDetail {
   };
   latest_assessment: RawAssessment | null;
   metrics?: BackendMetric[];
+  critical_sites?: DmaDetailResponse["critical_sites"];
+  flag_overlays?: DmaDetailResponse["flag_overlays"];
   pressure_events?: {
     event_id: string;
     ts_start: string;
@@ -439,29 +457,34 @@ interface BackendDmaDetail {
     status: string;
     sla_hours_remaining: number | null;
     notes: string | null;
+    assignee_role?: string | null;
+    closed_at?: string | null;
+    resolution_code?: string | null;
   }[];
   reports_with_themes?: {
     report: { report_id: string; channel: string; root_id: string | null; dma_id: string | null };
     theme: string | null;
+    text?: string | null;
+    duplicate_method?: string | null;
+    tentative_duplicate_parent?: string | null;
   }[];
 }
 
-/*
- * The backend sends no baseline band with the metric rows, so the chart band is a display aid:
- * median of the previous BASELINE_WINDOW days ± BAND_PCT. Ranking evidence still comes from the backend.
- */
-const BASELINE_WINDOW = 14;
-const BAND_PCT = 0.1;
+// Display the observed range of up to 28 preceding usable daily readings.
+const BASELINE_WINDOW = 28;
+
+function baselineValues<T extends BackendMetric>(
+  rows: [string, T][], i: number, value: (row: T) => number,
+): number[] {
+  return rows.slice(0, i)
+    .filter(([, row]) => !row.flags?.some((flag) => ["billing_batch", "stale", "estimated"].includes(flag)))
+    .slice(-BASELINE_WINDOW).map(([, row]) => value(row));
+}
 
 function median(values: number[]): number {
   const s = [...values].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
-
-function trailingBaseline(values: number[], i: number): number {
-  const prior = values.slice(Math.max(0, i - BASELINE_WINDOW), i);
-  return prior.length ? median(prior) : values[i];
 }
 
 export function parseBoundary(raw: unknown): GeoJSON.Polygon | GeoJSON.MultiPolygon | null {
@@ -489,29 +512,30 @@ export function adaptDmaDetail(dmaId: string, raw: unknown): DmaDetailResponse {
   const days = [...byDay.entries()];
 
   const nf = days.filter(([, m]) => m.nf != null) as [string, BackendMetric & { nf: number }][];
-  const nfValues = nf.map(([, m]) => m.nf);
   const night_flow_series = nf.map(([date, m], i) => {
-    const base = trailingBaseline(nfValues, i);
+    const prior = baselineValues(nf, i, (row) => row.nf);
     return {
       date,
       observed_at: m.ts,
       night_flow_kl_h: m.nf,
-      baseline_median_kl_h: base,
-      baseline_low_kl_h: base * (1 - BAND_PCT),
-      baseline_high_kl_h: base * (1 + BAND_PCT),
+      baseline_median_kl_h: prior.length ? median(prior) : null,
+      baseline_low_kl_h: prior.length ? Math.min(...prior) : null,
+      baseline_high_kl_h: prior.length ? Math.max(...prior) : null,
       synthetic: m.is_synthetic,
     };
   });
 
   const al = days.filter(([, m]) => m.apparent_loss != null) as [string, BackendMetric & { apparent_loss: number }][];
-  const alValues = al.map(([, m]) => m.apparent_loss);
-  const apparent_loss_series = al.map(([date, m], i) => ({
+  const apparent_loss_series = al.map(([date, m], i) => {
+    const prior = baselineValues(al, i, (row) => row.apparent_loss);
+    return {
     date,
     apparent_loss_kl: m.apparent_loss,
-    baseline_kl: trailingBaseline(alValues, i),
+    baseline_kl: prior.length ? median(prior) : null,
     billing_batch: (m.flags ?? []).some((f) => f.toLowerCase().includes("billing")),
     synthetic: m.is_synthetic,
-  }));
+    };
+  });
 
   const themes = new Map<string, DmaDetailResponse["report_themes"][number]>();
   for (const r of b.reports_with_themes ?? []) {
@@ -549,7 +573,7 @@ export function adaptDmaDetail(dmaId: string, raw: unknown): DmaDetailResponse {
     zone: b.dma?.zone_code ?? "",
     coordinates: b.dma?.centroid
       ? { lat: b.dma.centroid.lat, lng: b.dma.centroid.lon }
-      : { lat: 23.78, lng: 90.4 },
+      : null,
     boundary: parseBoundary(b.dma?.boundary_geojson),
     population_est: b.dma?.population_est,
     assessment: b.latest_assessment
@@ -558,6 +582,13 @@ export function adaptDmaDetail(dmaId: string, raw: unknown): DmaDetailResponse {
     night_flow_series,
     apparent_loss_series,
     report_themes: [...themes.values()],
+    metrics: [...(b.metrics ?? [])].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)),
+    critical_sites: b.critical_sites ?? [],
+    flag_overlays: b.flag_overlays ?? [],
+    citizen_reports: (b.reports_with_themes ?? []).map((row) => ({
+      report_id: row.report.report_id, root_id: row.report.root_id, text: row.text,
+      theme: row.theme, duplicate_method: row.duplicate_method, tentative_duplicate_parent: row.tentative_duplicate_parent,
+    })),
     pressure_events: (b.pressure_events ?? []).map((e) => ({
       event_id: e.event_id,
       severity: toSeverity(e.severity),
@@ -573,6 +604,9 @@ export function adaptDmaDetail(dmaId: string, raw: unknown): DmaDetailResponse {
       opened_at: w.opened_at,
       sla_hours_left: w.sla_hours_remaining,
       summary: w.notes ?? w.type,
+      owner: w.assignee_role,
+      closed_at: w.closed_at,
+      resolution: w.resolution_code,
     })),
   };
 }

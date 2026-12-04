@@ -84,3 +84,19 @@ export function formatRelativeToSimClock(
   const diffDays = Math.round(diffHours / 24);
   return `${diffDays} d ago`;
 }
+
+
+const consoleTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Dhaka", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+const plotDate = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short" });
+
+export function formatConsoleTime(iso: string): string {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? consoleTime.format(ms) : "Unknown time";
+}
+
+export function formatPlotDate(iso: string): string {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? plotDate.format(ms) : "";
+}

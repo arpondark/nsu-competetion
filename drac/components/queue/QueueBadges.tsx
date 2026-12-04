@@ -7,7 +7,7 @@ import { CASE_STATUS_LABELS, CONFIDENCE_LEVEL_LABELS, formatRiskType } from "@/l
 import { formatDhakaTimeOnly, formatUtcTooltip } from "@/lib/time";
 import { InfoTooltip } from "@/components/ui/primitives";
 
-const RISK_TONE: Record<RiskType, string> = {
+const RISK_TONE: Partial<Record<RiskType, string>> = {
   suspected_leak: "badge-warning",
   unusual_pattern: "badge-warning",
   reports_need_verification: "badge-error",

@@ -1,5 +1,4 @@
-import type { DmaAssessment } from "@/lib/types";
-import { formatRiskType } from "@/lib/wording";
+import type { CriticalSite, DmaAssessment } from "@/lib/types";
 
 /** One District Metered Area as drawn on the map. */
 export interface MapArea {
@@ -10,6 +9,7 @@ export interface MapArea {
   lng: number;
   boundary: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
   assessment?: DmaAssessment;
+  criticalSites?: CriticalSite[];
 }
 
 export interface MapViewProps {
@@ -31,21 +31,19 @@ export interface Tone {
 }
 
 const TONES = {
-  review: { color: "#A23B3B", fill: "#A23B3B", label: "Needs review" },
-  leak: { color: "#B8691A", fill: "#B8691A", label: "Suspected leak" },
-  normal: { color: "#3F7D4E", fill: "#3F7D4E", label: "Normal" },
-  other: { color: "#1E6F86", fill: "#1E6F86", label: "Unusual pattern" },
-  none: { color: "#5C6F78", fill: "#5C6F78", label: "Not assessed" },
+  high: { color: "#B72B2B", fill: "#B72B2B", label: "High · 70+" },
+  elevated: { color: "#9A4A08", fill: "#9A4A08", label: "Elevated · 40–69" },
+  lower: { color: "#08796F", fill: "#08796F", label: "Lower · below 40" },
+  none: { color: "#536579", fill: "#536579", label: "Score unavailable" },
 } satisfies Record<string, Tone>;
 
-export const LEGEND: Tone[] = [TONES.review, TONES.leak, TONES.other, TONES.normal, TONES.none];
+export const LEGEND: Tone[] = Object.values(TONES);
 
 export function toneFor(a?: DmaAssessment): Tone {
-  if (!a || a.pending) return TONES.none;
-  if (a.review_required) return TONES.review;
-  if (a.risk_type === "suspected_leak" || a.risk_type === "suspected_leak_with_demand") return TONES.leak;
-  if (a.risk_type === "normal") return TONES.normal;
-  return { ...TONES.other, label: formatRiskType(a.risk_type) };
+  if (!a || a.pending || a.priority_score == null) return TONES.none;
+  if (a.priority_score >= 70) return TONES.high;
+  if (a.priority_score >= 40) return TONES.elevated;
+  return TONES.lower;
 }
 
 /** GeoJSON rings ([lng, lat]) → one array of {lat, lng} per ring. */
@@ -75,13 +73,12 @@ const escapeHtml = (s: string) =>
 export function pinHtml(area: MapArea, selected: boolean): string {
   const tone = toneFor(area.assessment);
   const rank = area.assessment && !area.assessment.pending ? String(area.assessment.rank) : "–";
-  const ring = selected ? `box-shadow:0 0 0 3px #FFFFFF,0 0 0 6px #1E6F86;` : "box-shadow:0 1px 3px rgba(38,52,59,.35);";
+  const ring = selected ? `box-shadow:0 0 0 3px #FFFFFF,0 0 0 6px #08796F;` : "box-shadow:0 1px 3px rgba(38,52,59,.35);";
   // 80px wide; the disc centre (40px, 15px) is the anchor point in both providers.
   return `<div class="dma-pin" style="width:80px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer">
     <div style="width:30px;height:30px;border-radius:9999px;background:${tone.fill};border:2px solid #FFFFFF;${ring}
-      color:#FFFFFF;font:700 13px/26px var(--font-atkinson),system-ui,sans-serif;text-align:center;font-variant-numeric:tabular-nums">${escapeHtml(rank)}</div>
-    <div style="padding:1px 6px;border-radius:4px;background:rgba(255,255,255,.92);color:#26343B;
-      font:700 12px/16px var(--font-atkinson),system-ui,sans-serif;white-space:nowrap">${escapeHtml(area.dma_id.replace("DMA-", ""))}</div>
+      color:#FFFFFF;font:700 13px/26px var(--font-inter),system-ui,sans-serif;text-align:center;font-variant-numeric:tabular-nums">${escapeHtml(rank)}</div>
+    ${selected ? `<div style="padding:1px 6px;border-radius:4px;background:white;color:#172b3d;font:700 11px/16px var(--font-inter),system-ui,sans-serif;white-space:nowrap">${escapeHtml(area.dma_id.replace("DMA-", ""))}</div>` : ""}
   </div>`;
 }
 

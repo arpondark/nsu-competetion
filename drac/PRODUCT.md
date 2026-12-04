@@ -28,14 +28,14 @@ Water Loss Command Platform for a Dhaka water utility's night control room. It f
 - Primary display environment: 1280x720 projector / laptop in a night-shift control room, scaling down to tablet width.
 - Timezone: API returns UTC; all timestamps are displayed in Dhaka time (`UTC+6`) with date, UTC on hover, and relative times anchored to the simulated clock from `/api/v1/system/status` (never the browser clock).
 - Role switcher in top bar (`coordinator`, `crew_lead`, `nrw_analyst`) stored in `localStorage` for demo ergonomics (no login/JWT).
-- Backend integration via Next.js `/api/:path*` rewrite to `BACKEND_URL`, with graceful fallback to last-good cached data ("stale view") or bundled mock snapshots when the backend is unreachable.
+- Backend integration via Next.js `/api/:path*` rewrite to `BACKEND_URL`, with graceful fallback to last-good cached data ("stale view") when the backend is unreachable.
 
 ## Capabilities and Constraints
 
 - **Routes:** `/` (landing page), `/queue` (priority queue), `/cases` (case list), `/cases/[caseId]` (case detail, EN/BN explanation, workflow & audit CSV export), `/dma/[dmaId]` (DMA detail, night-flow & loss charts with synthetic points marked, report themes, pressure events, work orders), `/data` (scenario A–E replay, reset, multi-file upload, rejects table), `/system` (feed status, role health, fallback indicator, policy version, sim clock, role disable toggles), `/map` (DMA spatial overview).
 - **Transparency rules:** Every number in an explanation must appear in `EvidenceList`; AI-reworded vs. template explanations are visibly labeled; synthetic baseline/history points are visually distinct with a "generated baseline" legend.
 - **Bilingual explanation support:** English (`en`) and Bangla (`bn` with `lang="bn"` and Noto Sans Bengali).
-- **Stack:** Next.js App Router, TypeScript, Bun, Tailwind CSS, Radix UI primitives + Lucide icons, TanStack Query, Recharts, `next/font/google` (Atkinson Hyperlegible & Noto Sans Bengali).
+- **Stack:** Next.js App Router, TypeScript, Bun, Tailwind CSS, Radix UI primitives + Lucide icons, TanStack Query, Recharts, `next/font/google` (Inter & Noto Sans Bengali).
 
 ## Evidence on Hand
 

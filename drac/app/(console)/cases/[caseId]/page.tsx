@@ -11,12 +11,12 @@ import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
 import { patternSignals } from "@/lib/assessment";
 import { useOperatorRole } from "@/components/Providers";
 import { OPERATOR_ROLE_LABELS } from "@/lib/wording";
-import { EvidenceList, JudgementPanels, ScoreBreakdown } from "@/components/case/CaseEvidenceAndPanels";
+import { FusionEvidence, ModelEvidencePanels } from "@/components/dma/ModelEvidence";
+import { actionLabel, feedLabel, humanize } from "@/lib/operations";
+import { formatDhakaDateTime } from "@/lib/time";
 import { ExplanationBody } from "@/components/case/ExplanationPanel";
-import { SignalPanel } from "@/components/case/SignalPanel";
 import { ActionPayload, AuditTimeline, CaseActions } from "@/components/case/CaseWorkflowDialogs";
-import { CaseStatusBadge, ConfidenceMeter, FreshnessBadge, ReviewRequiredTag, RiskTypeBadge } from "@/components/queue/QueueBadges";
-import { CrewSuggestion } from "@/components/queue/FactorBreakdown";
+import { CaseStatusBadge, ConfidenceMeter, ReviewRequiredTag, RiskTypeBadge } from "@/components/queue/QueueBadges";
 import { PageHead, Panel, Section, SkeletonRows } from "@/components/ui/primitives";
 
 export default function CaseDetailPage() {
@@ -38,6 +38,8 @@ export default function CaseDetailPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.cases });
       queryClient.invalidateQueries({ queryKey: queryKeys.priorities });
       queryClient.invalidateQueries({ queryKey: queryKeys.caseExplanation(caseId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dma(updated.dma_id) });
     },
   });
 
@@ -57,10 +59,11 @@ export default function CaseDetailPage() {
   }
   const a = record.assessment;
   const facts = [
-    { label: "Owner", value: record.owner ?? "No owner yet" },
-    { label: "Sent to", value: record.sent_to ?? "Not sent" },
+    { label: "Owner", value: record.owner ? humanize(record.owner) : "No owner yet" },
+    { label: "Assigned crew", value: record.assigned_crew_id ?? "Unassigned" },
     { label: "Next step", value: record.next_step },
     { label: "Work order", value: record.wo_id ?? "None linked" },
+    ...(record.closed_at ? [{ label: "Resolved", value: `${formatDhakaDateTime(record.closed_at)} · ${humanize(record.resolution_code)}` }] : []),
   ];
 
   return (
@@ -83,10 +86,10 @@ export default function CaseDetailPage() {
       <Panel>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-base-300 px-4 py-3">
           <CaseStatusBadge status={record.status} />
-          <RiskTypeBadge riskType={a.risk_type} />
+          {!a.pending && <RiskTypeBadge riskType={a.risk_type} />}
           <ReviewRequiredTag required={a.review_required} reasons={a.caveats} />
-          <ConfidenceMeter confidence={a.confidence} level={a.confidence_level} feedState={a.data_freshness.pressure_feed} reasons={a.confidence_reasons} />
-          <FreshnessBadge feedState={a.data_freshness.pressure_feed} lastLiveAt={a.data_freshness.pressure_last_live_at} />
+          {!a.pending && <ConfidenceMeter confidence={a.confidence} level={a.confidence_level} feedState={a.data_freshness.pressure_feed} reasons={a.confidence_reasons} />}
+          <span className="ops-tag">{feedLabel(a.data_freshness.pressure_feed)}</span>
         </div>
         <dl className="grid gap-px bg-base-300 sm:grid-cols-2 lg:grid-cols-4">
           {facts.map((f) => (
@@ -98,30 +101,20 @@ export default function CaseDetailPage() {
         </dl>
         <div className="border-t border-base-300 px-4 py-2.5">
           <span className="text-[13px] text-secondary">Recommended action: </span>
-          <span className="mr-3 font-bold">{a.recommended_action}</span>
-          <CrewSuggestion suggestion={a.crew_suggestion} />
+          <span className="mr-3 font-semibold">{a.pending ? "Unavailable" : actionLabel(a.recommended_action)}</span>
+          {a.crew_suggestion?.crew_id && <span className="ops-tag">{a.crew_suggestion.crew_id} suggested</span>}
         </div>
       </Panel>
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_440px]">
-        <div className="min-w-0 space-y-4">
-          <CaseActions record={record} role={role} now={statusQ.data?.sim_clock_utc} onTransition={(p) => mutation.mutate(p)} isPending={mutation.isPending} />
-          <EvidenceList evidence={a.evidence} />
-          <Section title="Alert text" note="Plain-language summary of the evidence above.">
-            <ExplanationBody explanation={explanationQ.data ?? a.explanation} isLoading={explanationQ.isLoading} />
-          </Section>
-          <AuditTimeline audit={record.audit} />
-        </div>
-        <div className="space-y-4">
-          <Section title="Signals and fusion">
-            <div className="pb-3">
-              <SignalPanel a={a} />
-            </div>
-          </Section>
-          <ScoreBreakdown a={a} />
-          <JudgementPanels a={a} />
-        </div>
+      <div className="ops-workspace">
+        <CaseActions record={record} role={role} now={statusQ.data?.sim_clock_utc} onTransition={(p) => mutation.mutate(p)} isPending={mutation.isPending} />
+        <Section title="Operator briefing">
+          <ExplanationBody explanation={explanationQ.data ?? a.explanation} isLoading={explanationQ.isLoading} />
+        </Section>
       </div>
+      <AuditTimeline audit={record.audit} />
+      <FusionEvidence assessment={a} />
+      <ModelEvidencePanels assessment={a} />
     </div>
   );
 }

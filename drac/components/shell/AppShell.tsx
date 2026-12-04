@@ -1,153 +1,99 @@
 "use client";
 
-import React from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import Alert from "@mui/material/Alert";
-import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
-import Tab from "@mui/material/Tab";
-import Tabs from "@mui/material/Tabs";
-import WaterDrop from "@mui/icons-material/WaterDropOutlined";
+import { Activity, ArrowDownToLine, CircleAlert, ClipboardList, Droplets, Gauge, Map, PanelLeftClose, PanelLeftOpen, Play, UsersRound, X } from "lucide-react";
+import { useOperatorRole } from "@/components/Providers";
 import { fetchSystemStatus } from "@/lib/api";
 import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
-import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
-import { ENGINE_ROLE_NAMES, ENGINE_ROLE_STATUS_LABELS, OPERATOR_ROLE_LABELS } from "@/lib/wording";
-import type { EngineRoleName, OperatorRole, SystemStatusResponse } from "@/lib/types";
-import { useOperatorRole } from "@/components/Providers";
-import { InfoTooltip } from "@/components/ui/primitives";
+import { formatConsoleTime, formatUtcTooltip } from "@/lib/time";
+import { OPERATOR_ROLE_LABELS } from "@/lib/wording";
+import type { OperatorRole } from "@/lib/types";
 
-const NAV = [
-  { href: "/queue", label: "Dashboard" },
-  { href: "/cases", label: "Cases" },
-  { href: "/map", label: "Map" },
-  { href: "/data", label: "Data & scenarios" },
-  { href: "/system", label: "System health" },
+const nav = [
+  { href: "/queue", label: "Overview", icon: Gauge },
+  { href: "/map", label: "DMA Intelligence", icon: Map },
+  { href: "/cases", label: "Investigations", icon: ClipboardList },
+  { href: "/crews", label: "Crew & Work Orders", icon: UsersRound },
+  { href: "/data", label: "Data & Sensors", icon: ArrowDownToLine },
+  { href: "/replay", label: "Scenario Replay", icon: Play },
 ];
 
-const HOME: Record<OperatorRole, string> = { coordinator: "/queue", crew_lead: "/cases", nrw_analyst: "/data" };
-
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
+export function AppShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
   const { role, setRole } = useOperatorRole();
-  const { data: status, isError } = useQuery({
-    queryKey: queryKeys.systemStatus,
-    queryFn: fetchSystemStatus,
-    refetchInterval: POLL_INTERVAL_MS,
-  });
-
-  const current = NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`))?.href ?? false;
+  const [compact, setCompact] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const drawerClose = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (drawer) drawerClose.current?.focus(); }, [drawer]);
+  const closeNavigation = () => {
+    setDrawer(false);
+    requestAnimationFrame(() => mobileToggle.current?.focus());
+  };
+  const { data: status, isError } = useQuery({ queryKey: queryKeys.systemStatus, queryFn: fetchSystemStatus, refetchInterval: POLL_INTERVAL_MS });
+  const active = nav.find(({ href }) => path === href || path.startsWith(href + "/")) ?? (path.startsWith("/dma/") ? nav[1] : undefined);
+  const aiState = status?.intelligence_status;
+  const aiLabel = isError ? "Unknown" : !aiState ? "Checking" : aiState === "stale" ? "Stale" : aiState === "unavailable" ? "Unavailable" : aiState === "manual_review" ? "Manual review" : aiState === "degraded" ? "Degraded" : "Connected";
+  const notice = isError
+    ? "Backend unavailable. Any data still visible is from the last successful request."
+    : aiState === "stale"
+      ? "Predictions are stale. Showing the last verified ranking."
+      : aiState === "unavailable"
+        ? "Intelligence is unavailable. No verified ranking is available."
+        : aiState === "manual_review"
+          ? "Intelligence requires manual verification. Review the available evidence before acting."
+          : status?.degraded_dmas.length
+            ? `Pressure data is late or missing for ${status.degraded_dmas.join(", ")}.`
+            : null;
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[2000] focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-content">
-        Skip to main content
-      </a>
-
-      <header className="bg-neutral text-neutral-content">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4">
-          <Link href="/" className="flex items-center gap-2 py-2.5">
-            <WaterDrop fontSize="small" />
-            <span className="font-bold">Water Loss Command</span>
-          </Link>
-
-          <nav aria-label="Console" className="min-w-0">
-            <Tabs value={current} variant="scrollable" textColor="inherit" slotProps={{ indicator: { sx: { bgcolor: "#7fd0e6", height: 3 } } }}>
-              {NAV.map((n) => (
-                <Tab key={n.href} value={n.href} label={n.label} component={Link} href={n.href} sx={{ minWidth: 0, px: 1.5, py: 1.5 }} />
-              ))}
-            </Tabs>
-          </nav>
-
-          <div className="ml-auto flex items-center gap-4 py-1.5 text-[13px]">
-            <InfoTooltip content={status ? `Simulated clock, ${formatUtcTooltip(status.sim_clock_utc)}` : "Waiting for the backend clock"}>
-              <span tabIndex={0} className="font-bold">
-                Sim time {status ? formatDhakaDateTime(status.sim_clock_utc) : "unknown"}
-              </span>
-            </InfoTooltip>
-            <Select
-              size="small"
-              value={role}
-              inputProps={{ "aria-label": "Operator role" }}
-              onChange={(e) => {
-                const next = e.target.value as OperatorRole;
-                setRole(next);
-                router.push(HOME[next]);
-              }}
-              sx={{ color: "inherit", fontSize: 13, ".MuiOutlinedInput-notchedOutline": { borderColor: "rgba(255,255,255,.35)" }, ".MuiSelect-icon": { color: "inherit" } }}
-            >
-              {(Object.keys(OPERATOR_ROLE_LABELS) as OperatorRole[]).map((k) => (
-                <MenuItem key={k} value={k}>
-                  {OPERATOR_ROLE_LABELS[k]}
-                </MenuItem>
-              ))}
-            </Select>
-          </div>
-        </div>
-      </header>
-
-      <HealthStrip status={status} reachable={!isError} />
-
-      {isError && (
-        <Alert severity="error" square>
-          Backend unreachable. {status ? "Showing the last data received, read-only." : "No data received yet."} Retrying every 10 s. Do not
-          dispatch from this screen until it reconnects.
-        </Alert>
-      )}
-      {!isError && status && (status.fallback_used || status.degraded_dmas.length > 0) && (
-        <Alert severity="warning" square>
-          <strong>Degraded mode.</strong>{" "}
-          {status.degraded_dmas.length > 0 && `Pressure data is late or missing for ${status.degraded_dmas.join(", ")}; confidence is lowered there. `}
-          {status.fallback_used && "The fallback ranker is active; every area needs manual review. "}
-          <Link href="/system" className="font-bold underline">
-            See system health
-          </Link>
-        </Alert>
-      )}
-
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1680px] flex-1 p-4">
-        {children}
-      </main>
-
-      <footer className="border-t border-base-300 px-4 py-2 text-[12.5px] text-secondary">
-        Synthetic data. Findings are suspected loss that needs verification. The platform never dispatches crews, controls valves or changes billing.
-      </footer>
-    </div>
-  );
-}
-
-function HealthItem({ ok, label, value }: { ok: boolean; label: string; value: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span className={`status ${ok ? "status-success" : "status-warning"}`} aria-hidden="true" />
-      <span className="text-secondary">{label}</span>
-      <span className="font-bold">{value}</span>
-    </span>
-  );
-}
-
-function HealthStrip({ status, reachable }: { status?: SystemStatusResponse; reachable: boolean }) {
-  const count = (s: string) => status?.feeds.filter((f) => f.pressure_feed === s).length ?? 0;
-  return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-base-300 bg-base-100 px-4 py-1.5 text-[13px]">
-      <HealthItem ok={reachable && !!status} label="Backend" value={!reachable ? "unreachable" : status ? "connected" : "connecting"} />
-      {status && (
-        <>
-          {(Object.keys(ENGINE_ROLE_NAMES) as EngineRoleName[]).map((k) => (
-            <HealthItem key={k} ok={status.roles[k].status === "OK"} label={ENGINE_ROLE_NAMES[k]} value={ENGINE_ROLE_STATUS_LABELS[status.roles[k].status]} />
+    <div className={`console ${compact ? "console-compact" : ""} ${drawer ? "console-drawer-open" : ""}`}>
+      <a href="#main" className="skip-link">Skip to main content</a>
+      {drawer && <button className="drawer-scrim" type="button" aria-label="Close navigation" onClick={closeNavigation} />}
+      <aside className="console-rail" id="console-navigation" onKeyDown={(event) => { if (event.key === "Escape" && drawer) closeNavigation(); }}>
+        <Link href="/queue" className="console-brand" onClick={() => setDrawer(false)}>
+          <span className="brand-icon"><Droplets size={21} aria-hidden="true" /></span>
+          <span className="rail-copy"><strong>Water Loss Command</strong><small>Dhaka utility operations</small></span>
+        </Link>
+        <button type="button" className="drawer-close" ref={drawerClose} onClick={closeNavigation} aria-label="Close navigation"><X size={19} /></button>
+        <nav aria-label="Operations">
+          {nav.map(({ href, label, icon: Icon }) => (
+            <Link href={href} key={href} aria-current={active?.href === href ? "page" : undefined} aria-label={label} title={compact ? label : undefined} onClick={() => setDrawer(false)}>
+              <Icon size={18} strokeWidth={1.8} aria-hidden="true" /><span className="rail-copy">{label}</span>
+            </Link>
           ))}
-          <HealthItem ok={!status.fallback_used} label="Fusion" value={status.fallback_used ? "fallback ranker" : "active"} />
-          <HealthItem
-            ok={count("stale") + count("offline") === 0}
-            label="Pressure feeds"
-            value={`${count("live")} live, ${count("stale")} stale, ${count("offline")} offline`}
-          />
-          <HealthItem ok={(status.ingest_status ?? "ok") === "ok"} label="Ingest" value={status.ingest_status ?? "ok"} />
-          <span className="ml-auto text-secondary">Policy {status.policy_version}</span>
-        </>
-      )}
+        </nav>
+        <div className="rail-status">
+          <Link href="/system" aria-label={`AI service: ${aiLabel}. System health`} onClick={() => setDrawer(false)}><span className={`state-dot ${aiLabel === "Connected" ? "good" : "warn"}`} /><span className="rail-copy">AI service</span><b className="rail-copy">{aiLabel}</b></Link>
+          <div><span className={`state-dot ${isError ? "bad" : status ? "good" : ""}`} /><span className="rail-copy">Backend</span><b className="rail-copy">{isError ? "Unavailable" : status ? "Connected" : "Checking"}</b></div>
+          <div><Play size={12} aria-hidden="true" /><span className="rail-copy">Mode</span><b className="rail-copy">Organizer replay</b></div>
+        </div>
+      </aside>
+      <div className="console-body" inert={drawer}>
+        <header className="console-top">
+          <div className="toolbar-title">
+            <button className="icon-control nav-desktop" type="button" aria-label={compact ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!compact} onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</button>
+            <button className="icon-control nav-mobile" ref={mobileToggle} type="button" aria-label="Open navigation" aria-expanded={drawer} aria-controls="console-navigation" onClick={() => setDrawer(true)}><PanelLeftOpen size={19} /></button>
+            <strong>{active?.label ?? "System health"}</strong>
+          </div>
+          <div className="toolbar-context">
+            <span className="mode-label"><Play size={13} aria-hidden="true" /> Replay</span>
+            <span className="toolbar-datum" title={formatUtcTooltip(status?.sim_clock_utc)}><small>Replay clock</small><time dateTime={status?.sim_clock_utc}>{status ? formatConsoleTime(status.sim_clock_utc) : "Waiting for clock"}</time></span>
+            <span className="toolbar-datum prediction-time" title={formatUtcTooltip(status?.last_prediction_at)}><small>Last prediction</small><time dateTime={status?.last_prediction_at ?? undefined}>{status?.last_prediction_at ? formatConsoleTime(status.last_prediction_at) : "Unavailable"}</time></span>
+            <Link href="/system" className="toolbar-health" aria-label={`System health: ${isError ? "offline" : aiLabel}`} title={`System health: ${aiLabel}`}><Activity size={17} aria-hidden="true" /></Link>
+            <select aria-label="Operator role" className="operator-select" value={role} onChange={(e) => setRole(e.target.value as OperatorRole)}>
+              {Object.entries(OPERATOR_ROLE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </div>
+        </header>
+        <main id="main" className="console-main" tabIndex={-1}>
+          {notice && <div className={`console-notice ${isError || aiState === "unavailable" ? "notice-error" : ""}`} role="status"><CircleAlert size={17} aria-hidden="true" /><span>{notice}</span><Link href="/system">System health</Link></div>}
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

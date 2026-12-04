@@ -1,177 +1,59 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Alert from "@mui/material/Alert";
-import Button from "@mui/material/Button";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
-import LinearProgress from "@mui/material/LinearProgress";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
 import Link from "next/link";
-import { fetchBatches, fetchRejects, replayScenario, resetBaseline, uploadIngestFiles } from "@/lib/api";
-import { queryKeys } from "@/lib/queries";
-import { formatDhakaDateTime } from "@/lib/time";
-import type { IngestResult } from "@/lib/types";
-import { Empty, PageHead, Section } from "@/components/ui/primitives";
-
-/** Conditions and expected behaviour as written in section 9 of the problem statement. */
-const SCENARIOS = [
-  { id: "A", condition: "Billing-cycle consumption spike", expect: "Tell artifact apart from physical loss; adjust confidence", files: "dma_metrics_overlay.csv" },
-  { id: "B", condition: "Many duplicate reports, stable DMA metrics", expect: "Report-driven suspicion, verification first, duplicates collapsed", files: "citizen_reports_burst.csv, dma_metrics_overlay.csv" },
-  { id: "C", condition: "Stale or delayed pressure ingest", expect: "Degraded mode with timestamps; no false high certainty", files: "pressure_feed_status.json" },
-  { id: "D", condition: "Heat demand plus a real leak in one DMA", expect: "Explain more than one cause", files: "dma_metrics_overlay.csv" },
-  { id: "E", condition: "Work order closed, metrics back to normal", expect: "Case closed in the audit history; ranking refreshed", files: "work_order_update.json, dma_metrics_normalize.csv" },
-];
+import { ArrowRight, Upload } from "lucide-react";
+import { fetchBatches, fetchRejects, fetchSystemStatus, uploadIngestFiles } from "@/lib/api";
+import { queryKeys, POLL_INTERVAL_MS } from "@/lib/queries";
+import { formatDhakaDateTime, formatRelativeToSimClock, formatUtcTooltip } from "@/lib/time";
+import { feedLabel, humanize, number } from "@/lib/operations";
+import { useOperations } from "@/lib/useOperations";
+import type { FeedStatusItem, IngestResult } from "@/lib/types";
 
 export default function DataPage() {
-  const queryClient = useQueryClient();
-  const [result, setResult] = useState<{ title: string; data: IngestResult } | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const client = useQueryClient();
+  const { areas, records } = useOperations();
+  const [result, setResult] = useState<IngestResult>();
+  const [files, setFiles] = useState<File[]>([]);
+  const status = useQuery({ queryKey: queryKeys.systemStatus, queryFn: fetchSystemStatus, refetchInterval: POLL_INTERVAL_MS });
   const rejects = useQuery({ queryKey: queryKeys.rejects, queryFn: fetchRejects });
   const batches = useQuery({ queryKey: queryKeys.batches, queryFn: fetchBatches });
-
-  const refresh = () => queryClient.invalidateQueries();
-  const replay = useMutation({
-    mutationFn: replayScenario,
-    onSuccess: (data, id) => { setResult({ title: `Scenario ${id} replayed`, data }); refresh(); },
+  const upload = useMutation({ mutationFn: uploadIngestFiles, onSuccess: data => { setResult(data); setFiles([]); void client.invalidateQueries(); } });
+  const details = new Map(records.map(row => [row.dma_id,row]));
+  const feeds = areas.flatMap<{area: typeof areas[number]; feed?: FeedStatusItem}>(area => {
+    const explicit = status.data?.feeds.filter(feed => feed.dma_id === area.dma_id) ?? [];
+    return explicit.length ? explicit.map(feed => ({area,feed})) : [{area,feed: undefined}];
   });
-  const upload = useMutation({
-    mutationFn: uploadIngestFiles,
-    onSuccess: (data) => { setResult({ title: "Upload processed", data }); refresh(); },
-  });
-  const reset = useMutation({ mutationFn: resetBaseline, onSuccess: () => { setResult(null); refresh(); }, onSettled: () => setConfirmReset(false) });
-
-  const busy = replay.isPending || upload.isPending || reset.isPending;
-  const error = replay.error ?? upload.error ?? reset.error;
-
-  return (
-    <div className="space-y-4">
-      <PageHead
-        title="Data & scenarios"
-        note="Replay the organiser bundles, upload files, and inspect what was rejected."
-        actions={<Button variant="outlined" color="error" disabled={busy} onClick={() => setConfirmReset(true)}>Reset to baseline</Button>}
-      />
-      {busy && <LinearProgress />}
-      {error && <Alert severity="error">Not applied: {error.message}</Alert>}
-      {reset.isSuccess && !result && <Alert severity="success">Baseline restored.</Alert>}
-      {result && (
-        <Alert severity={result.data.total_rejected ? "warning" : "success"} action={<Button color="inherit" component={Link} href="/queue">See the ranking</Button>}>
-          <strong>{result.title}.</strong> {result.data.total_accepted} rows accepted, {result.data.total_rejected} rejected.{" "}
-          {result.data.files.map((f) => `${f.filename} ${f.accepted}/${f.rejected}`).join(" · ")}
-        </Alert>
-      )}
-
-      <Section title="Scenario replay" note="Prepare B and C: the judge picks one for the live demo.">
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>ID</TableCell>
-                <TableCell>Condition</TableCell>
-                <TableCell>Expected behaviour</TableCell>
-                <TableCell>Files</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {SCENARIOS.map((s) => (
-                <TableRow key={s.id} hover>
-                  <TableCell sx={{ fontSize: 18, fontWeight: 700 }}>{s.id}</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>{s.condition}</TableCell>
-                  <TableCell>{s.expect}</TableCell>
-                  <TableCell sx={{ fontSize: 12, color: "text.secondary" }}>{s.files}</TableCell>
-                  <TableCell align="right">
-                    <Button variant={s.id === "B" || s.id === "C" ? "contained" : "outlined"} disabled={busy} onClick={() => replay.mutate(s.id)}>
-                      Replay {s.id}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Section>
-
-      <Section title="Upload files" note="CSV or JSON from the Data_Pack. Select several at once. To show rejection, upload samples/invalid_ingest.csv.">
-        <div className="px-4 py-3">
-          <input
-            type="file"
-            multiple
-            accept=".csv,.json"
-            aria-label="Files to ingest"
-            className="file-input file-input-sm w-full max-w-md"
-            disabled={busy}
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              if (files.length) upload.mutate(files);
-              e.target.value = "";
-            }}
-          />
-        </div>
-      </Section>
-
-      <Section title="Rejected rows" note="Rows that failed validation are logged and never reach the ranking." actions={<span className="font-bold">{rejects.data?.length ?? "–"}</span>}>
-        {rejects.isError ? <Alert severity="error">Couldn&apos;t load the reject log.</Alert> : !rejects.data?.length ? <Empty>No rejected rows recorded.</Empty> : (
-          <TableContainer sx={{ maxHeight: 360 }}>
-            <Table size="small" stickyHeader>
-              <TableHead>
-                <TableRow><TableCell>File</TableCell><TableCell>Row</TableCell><TableCell>Reason</TableCell><TableCell>Raw row</TableCell></TableRow>
-              </TableHead>
-              <TableBody>
-                {rejects.data.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>{r.filename}</TableCell>
-                    <TableCell>{r.row_number}</TableCell>
-                    <TableCell sx={{ color: "error.main" }}>{r.reason}</TableCell>
-                    <TableCell sx={{ fontFamily: "ui-monospace, monospace", fontSize: 12, maxWidth: 420, overflowWrap: "anywhere" }}>{r.raw_row}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Section>
-
-      <Section title="Ingest log" note="Accepted and rejected counts for each file.">
-        {!batches.data?.length ? <Empty>{batches.isError ? "Couldn't load the ingest log." : "No batches recorded."}</Empty> : (
-          <TableContainer sx={{ maxHeight: 320 }}>
-            <Table size="small" stickyHeader>
-              <TableHead>
-                <TableRow><TableCell>When</TableCell><TableCell>File</TableCell><TableCell>Type</TableCell><TableCell>Source</TableCell><TableCell align="right">Accepted</TableCell><TableCell align="right">Rejected</TableCell></TableRow>
-              </TableHead>
-              <TableBody>
-                {batches.data.map((b) => (
-                  <TableRow key={b.batch_id}>
-                    <TableCell sx={{ whiteSpace: "nowrap" }}>{formatDhakaDateTime(b.started_at)}</TableCell>
-                    <TableCell>{b.file_name}</TableCell>
-                    <TableCell>{b.entity}</TableCell>
-                    <TableCell>{b.source}</TableCell>
-                    <TableCell align="right">{b.accepted}</TableCell>
-                    <TableCell align="right" sx={{ color: b.rejected ? "error.main" : undefined }}>{b.rejected}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Section>
-
-      <Dialog open={confirmReset} onClose={() => setConfirmReset(false)}>
-        <DialogTitle>Reset to baseline data?</DialogTitle>
-        <DialogContent>This clears replayed scenarios and uploaded data on the backend and reloads the sample files.</DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmReset(false)}>Cancel</Button>
-          <Button variant="contained" color="error" disabled={reset.isPending} onClick={() => reset.mutate()}>Reset</Button>
-        </DialogActions>
-      </Dialog>
-    </div>
-  );
+  return <div className="ops-stack">
+    <div className="ops-heading"><div><h1>Data & sensors</h1><p>Inspect received sensor metadata, quality flags and ingestion history.</p></div><Link href="/replay" className="ops-outline">Scenario replay <ArrowRight size={14} /></Link></div>
+    {status.isError && <p className="console-notice" role="status">Status refresh failed. Previously received feed data may be stale.</p>}
+    <section className="ops-panel"><div className="ops-section-head"><div><h2>Sensor monitoring</h2><p>A live feed status describes connectivity. Current pressure evidence is reported separately.</p></div><Link href="/system" className="ops-text-link">Service health <ArrowRight size={14} /></Link></div>
+      {feeds.length ? <div className="ops-table-scroll" tabIndex={0} role="region" aria-label="Sensor monitoring"><table className="ops-table"><thead><tr>{["DMA", "Sensor ID", "Feed status", "Last live observation", "Age at replay clock", "Quality flags", "Pressure evidence"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>
+        {feeds.map(({area,feed}) => {
+          const detail = details.get(area.dma_id);
+          const latest = detail?.metrics?.at(-1);
+          const overlays = detail?.flag_overlays?.filter(overlay => !status.data?.sim_clock_utc || Date.parse(overlay.ts) <= Date.parse(status.data.sim_clock_utc)) ?? [];
+          const latestOverlay = overlays.reduce<{ ts: string; data_quality_flags: string[] } | undefined>((chosen, candidate) => !chosen || Date.parse(candidate.ts) > Date.parse(chosen.ts) ? candidate : chosen, undefined);
+          const flags = latestOverlay && (!latest || Date.parse(latestOverlay.ts) >= Date.parse(latest.ts)) ? latestOverlay.data_quality_flags : latest?.flags;
+          return <tr key={`${area.dma_id}-${feed?.sensor_id ?? "unknown"}`}><td><Link href={`/dma/${area.dma_id}`} className="ops-text-link">{area.name}</Link><small>{area.dma_id}</small></td><td>{feed?.sensor_id ?? "Unknown"}</td><td><span className="ops-tag" data-tone={feed?.pressure_feed === "live" ? "good" : feed?.pressure_feed === "offline" ? "bad" : feed?.pressure_feed === "stale" ? "warn" : undefined}>{feedLabel(feed?.pressure_feed)}</span></td><td title={formatUtcTooltip(feed?.pressure_last_live_at)}>{formatDhakaDateTime(feed?.pressure_last_live_at)}</td><td>{formatRelativeToSimClock(feed?.pressure_last_live_at,status.data?.sim_clock_utc) || "Unavailable"}</td><td>{flags?.length ? flags.map(humanize).join(", ") : "Unknown"}</td><td>{detail?.pressure_events.length ? `${detail.pressure_events.length} recorded events` : "No observation returned"}</td></tr>;
+        })}
+      </tbody></table></div> : <p className="ops-empty">{status.isPending ? "Loading sensor feeds…" : "Sensor inventory unavailable."}</p>}
+    </section>
+    <section className="ops-panel"><div className="ops-section-head"><div><h2>Ingest data</h2><p>Upload organizer CSV or JSON files for server-side validation.</p></div></div>
+      <form className="filter-row" onSubmit={event => { event.preventDefault(); if (files.length) upload.mutate(files); }}>
+        <label><input className="field-control" type="file" accept=".csv,.json" multiple aria-label="Files to ingest" onChange={event => setFiles(Array.from(event.target.files ?? []))} /></label>
+        <button type="submit" className="ops-primary" disabled={!files.length || upload.isPending || status.isError}><Upload size={14} />{upload.isPending ? "Validating…" : "Upload and validate"}</button>
+      </form>
+      {upload.isError && <p className="ops-empty text-error" role="alert">{upload.error.message}</p>}
+      {result && <p className="ops-empty" role="status">Upload processed. {result.total_accepted} accepted · {result.total_rejected} rejected.</p>}
+      {status.data?.data_note && <p className="plot-caption">{status.data.data_note}</p>}
+    </section>
+    <section className="ops-panel"><div className="ops-section-head"><h2>Validation errors</h2><span>{number(rejects.data?.length)} recorded</span></div>
+      {rejects.data?.length ? <div tabIndex={0} role="region" aria-label="Validation errors" className="ops-table-scroll data-log"><table className="ops-table"><thead><tr><th>File</th><th>Row</th><th>Reason</th><th>Source detail</th></tr></thead><tbody>{rejects.data.map(row => <tr key={row.id}><td>{row.filename}</td><td>{row.row_number}</td><td>{row.reason.replace(/^([A-Z_]+): /, "")}</td><td><details><summary>View rejected record</summary><code>{row.reason}<br />{row.raw_row}</code></details></td></tr>)}</tbody></table></div> : <p className="ops-empty">{rejects.isPending ? "Loading validation errors…" : rejects.isError ? "Validation errors unavailable." : "No rejected rows recorded."}</p>}
+    </section>
+    <section className="ops-panel"><div className="ops-section-head"><h2>Ingestion history</h2></div>
+      {batches.data?.length ? <div tabIndex={0} role="region" aria-label="Ingestion history" className="ops-table-scroll data-log"><table className="ops-table"><thead><tr>{["When", "File", "Type", "Source / provenance", "Accepted", "Rejected"].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{batches.data.map(batch => <tr key={batch.batch_id}><td>{formatDhakaDateTime(batch.started_at)}</td><td>{batch.file_name}</td><td>{humanize(batch.entity)}</td><td>{humanize(batch.source)}</td><td>{batch.accepted}</td><td>{batch.rejected}</td></tr>)}</tbody></table></div> : <p className="ops-empty">{batches.isPending ? "Loading history…" : batches.isError ? "Ingestion history unavailable." : "No batches recorded."}</p>}
+    </section>
+  </div>;
 }

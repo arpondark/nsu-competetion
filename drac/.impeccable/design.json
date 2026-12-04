@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T00:00:00+06:00",
+  "title": "Design System: Water Loss Command",
+  "extensions": {
+    "colorMeta": {
+      "navigation": { "role": "neutral", "displayName": "Navy rail" },
+      "action": { "role": "primary", "displayName": "Action teal" },
+      "warning": { "role": "status", "displayName": "Warning amber" }
+    },
+    "typographyMeta": {
+      "page": { "displayName": "Console heading", "purpose": "Page hierarchy at 24–28px." },
+      "body": { "displayName": "Operational text", "purpose": "Scannable data and instructions." }
+    },
+    "breakpoints": [
+      { "name": "stack-map-and-ledger", "value": "1000px" },
+      { "name": "drawer-navigation", "value": "900px" },
+      { "name": "split-summary", "value": "620px" }
+    ]
+  },
+  "components": [
+    { "name": "Primary action", "kind": "button", "refersTo": "button-primary", "description": "Explicit operator actions.", "html": "<button class=\"ds-primary\">Replay A</button>", "css": ".ds-primary{background:#08796f;color:#fff;border:1px solid #08796f;border-radius:6px;min-height:34px;padding:6px 10px;font:600 12px Inter,sans-serif}.ds-primary:hover{background:#06675f}.ds-primary:focus-visible{outline:2px solid #0d9488;outline-offset:2px}" },
+    { "name": "Outline control", "kind": "button", "refersTo": "button-outline", "description": "Secondary navigation and actions.", "html": "<button class=\"ds-outline\">View intelligence</button>", "css": ".ds-outline{background:#fff;color:#172b3d;border:1px solid #cfdae3;border-radius:6px;min-height:34px;padding:6px 10px;font:600 12px Inter,sans-serif}.ds-outline:hover{background:#eef6f6}.ds-outline:focus-visible{outline:2px solid #0d9488;outline-offset:2px}" },
+    { "name": "Search field", "kind": "input", "description": "Query the current register.", "html": "<input class=\"ds-field\" aria-label=\"Search districts\" placeholder=\"Search districts\">", "css": ".ds-field{background:#fff;color:#172b3d;border:1px solid #d4dfe7;border-radius:6px;min-height:34px;padding:6px 9px;font:12px Inter,sans-serif}.ds-field:focus-visible{outline:2px solid #0d9488;outline-offset:2px}" },
+    { "name": "Navigation item", "kind": "nav", "refersTo": "navigation", "description": "Current destination on the navy rail.", "html": "<div class=\"ds-rail\"><a class=\"ds-current\" href=\"#overview\">Overview</a></div>", "css": ".ds-rail{width:196px;background:#102536;padding:10px}.ds-current{display:flex;align-items:center;min-height:42px;padding:0 10px;background:#234556;color:#effffc;border-radius:6px;text-decoration:none;font:600 12.5px Inter,sans-serif}.ds-current:focus-visible{outline:2px solid #8ce8da}" },
+    { "name": "Warning tag", "kind": "chip", "description": "Pairs state color with explicit status text.", "html": "<span class=\"ds-tag\">Stale pressure</span>", "css": ".ds-tag{display:inline-flex;padding:3px 6px;border-radius:4px;background:#fff2de;color:#85480b;font:630 10.5px Inter,sans-serif}" },
+    { "name": "Operational card", "kind": "card", "refersTo": "surface-panel", "description": "Flat panel with a short title and thin rules.", "html": "<section class=\"ds-panel\"><strong>Ranked investigations</strong></section>", "css": ".ds-panel{padding:10px 13px;background:white;border:1px solid #e2e8f0;border-radius:8px;color:#172b3d;font:650 16px Inter,sans-serif}" }
+  ],
+  "narrative": {
+    "northStar": "A ranked dispatch ledger with a geographic companion",
+    "overview": "Keep the affected district, recommendation and quality of evidence close together.",
+    "keyCharacteristics": ["Navy navigation rail", "Visible data provenance", "Compact tabular ranking"],
+    "rules": [{ "name": "Separate clocks", "body": "Label the organizer replay clock and prediction time independently.", "section": "typography" }],
+    "dos": ["Keep measured values and units together."],
+    "donts": ["Assign meaning using color alone or fill missing data with zero."]
+  }
+}
