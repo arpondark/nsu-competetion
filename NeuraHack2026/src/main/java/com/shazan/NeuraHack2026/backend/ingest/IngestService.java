@@ -51,11 +51,13 @@ public class IngestService {
     private final IntelligenceService intel;
     private final ApplicationEventPublisher events;
     private final MeterRegistry meters;
+    private final CustomScenarios customs;
 
     public IngestService(AppProperties app, DataStore store, DataPackLoader loader, ScenarioReplayer replayer,
                          IngestLogRepository ingestLog, DataTablesRepository tables, CaseService cases,
                          SimulatedClock clock, IntelligenceService intel, ApplicationEventPublisher events,
-                         MeterRegistry meters) {
+                         MeterRegistry meters, CustomScenarios customs) {
+        this.customs = customs;
         this.app = app;
         this.store = store;
         this.loader = loader;
@@ -125,11 +127,83 @@ public class IngestService {
         clock.reset();
         clock.set(Instant.parse(app.getSimClockDefault()));
         loadStartup("reset");
+        meters.counter("data_resets_total").increment();
         log.atInfo().addKeyValue("event", "data_reset").addKeyValue("clock", clock.now()).log("data_reset");
         return Map.of("clock", clock.now(), "run_id", intel.requireLatest().run().runId());
     }
 
+    /** Stores an uploaded scenario bundle (validated for file type now, row by row when it is replayed). */
+    public synchronized CustomScenarios.Custom addCustomScenario(List<MultipartFile> files, String title,
+                                                                 String description, Instant simNow) {
+        if (files == null || files.isEmpty()) {
+            throw ApiException.badRequest("no files uploaded (multipart field 'files')");
+        }
+        List<CustomScenarios.StoredFile> stored = new ArrayList<>();
+        for (MultipartFile f : files) {
+            String name = Optional.ofNullable(f.getOriginalFilename()).orElse("upload");
+            if (f.getSize() > app.getUploadMaxBytes()) {
+                throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "UPLOAD_TOO_LARGE",
+                        name + " is larger than " + app.getUploadMaxBytes() + " bytes");
+            }
+            try {
+                byte[] bytes = f.getBytes();
+                stored.add(new CustomScenarios.StoredFile(name, FileIngestor.detectEntity(name, bytes), bytes));
+            } catch (IOException e) {
+                throw ApiException.badRequest("could not read " + name);
+            }
+        }
+        CustomScenarios.Custom c = customs.add(title, description, simNow, stored, store.dmaIds());
+        log.atInfo().addKeyValue("event", "scenario_uploaded").addKeyValue("scenario", c.id())
+                .addKeyValue("title", c.title()).addKeyValue("files", stored.size())
+                .addKeyValue("entities", String.join(",", stored.stream().map(CustomScenarios.StoredFile::entity).toList()))
+                .log("scenario_uploaded");
+        return c;
+    }
+
+    public List<CustomScenarios.Custom> customScenarios() {
+        return customs.list();
+    }
+
+    public boolean deleteCustomScenario(String id) {
+        return customs.remove(id);
+    }
+
+    private Map<String, Object> replayCustom(CustomScenarios.Custom c, Instant now) {
+        String source = "scenario_" + c.id().toLowerCase(Locale.ROOT);
+        List<FileResult> results = new ArrayList<>();
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (CustomScenarios.StoredFile f : c.files()) {
+            FileResult r = ingestor.ingest(f.name(), f.entity(), f.content(), source, store);
+            results.add(r);
+            files.add(logBatch(r));
+            r.workOrderChanges().forEach(cases::onWorkOrderChange);
+        }
+        tables.syncAll(store);
+        Instant at = now != null ? now : c.simNow();
+        if (at != null) {
+            clock.set(at);
+        }
+        meters.counter("scenario_replays_total", "scenario", c.id()).increment();
+        log.atInfo().addKeyValue("event", "scenario_replayed").addKeyValue("scenario", c.id())
+                .addKeyValue("files", results.size())
+                .addKeyValue("accepted", results.stream().mapToInt(FileResult::accepted).sum())
+                .addKeyValue("rejected", results.stream().mapToInt(FileResult::rejected).sum())
+                .addKeyValue("clock", clock.now()).log("scenario_replayed");
+        events.publishEvent(new DataChangedEvent(source));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("scenario", c.id());
+        out.put("title", c.title());
+        out.put("files", files);
+        out.put("clock", clock.now());
+        out.put("run_id", intel.requireLatest().run().runId());
+        return out;
+    }
+
     public synchronized Map<String, Object> replay(String scenarioId, Instant now) {
+        if (CustomScenarios.isCustom(scenarioId)) {
+            return replayCustom(customs.get(scenarioId)
+                    .orElseThrow(() -> ApiException.notFound("scenario", scenarioId)), now);
+        }
         Scenario sc = Scenario.parse(scenarioId);
         List<FileResult> results = replayer.replay(sc, dataPack(), store);
         List<Map<String, Object>> files = new ArrayList<>();
@@ -139,7 +213,11 @@ public class IngestService {
         }
         tables.syncAll(store);
         clock.set(now != null ? now : sc.defaultNow);
+        meters.counter("scenario_replays_total", "scenario", sc.name()).increment();
         log.atInfo().addKeyValue("event", "scenario_replayed").addKeyValue("scenario", sc.name())
+                .addKeyValue("files", results.size())
+                .addKeyValue("accepted", results.stream().mapToInt(FileResult::accepted).sum())
+                .addKeyValue("rejected", results.stream().mapToInt(FileResult::rejected).sum())
                 .addKeyValue("clock", clock.now()).log("scenario_replayed");
         events.publishEvent(new DataChangedEvent(sc.source()));
         Map<String, Object> out = new LinkedHashMap<>();
@@ -174,6 +252,11 @@ public class IngestService {
             r.workOrderChanges().forEach(cases::onWorkOrderChange);
             changed |= r.accepted() > 0;
         }
+        meters.counter("ingest_uploads_total").increment();
+        log.atInfo().addKeyValue("event", "upload_received").addKeyValue("files", files.size())
+                .addKeyValue("accepted", out.stream().mapToInt(m -> ((Number) m.getOrDefault("accepted", 0)).intValue()).sum())
+                .addKeyValue("rejected", out.stream().mapToInt(m -> ((Number) m.getOrDefault("rejected", 0)).intValue()).sum())
+                .log("upload_received");
         if (changed) {
             tables.syncAll(store);
             events.publishEvent(new DataChangedEvent("upload"));
@@ -190,6 +273,7 @@ public class IngestService {
         for (IngestReject rej : r.rejects()) {
             log.atWarn().addKeyValue("event", "ingest_row_rejected").addKeyValue("file", rej.fileName())
                     .addKeyValue("row", rej.rowNumber()).addKeyValue("reason_code", rej.reasonCode())
+                    .addKeyValue("reason", rej.reasonDetail()) // never the raw row (may hold report text)
                     .log("ingest_row_rejected");
         }
         log.atInfo().addKeyValue("event", "ingest_batch_completed").addKeyValue("file", r.fileName())

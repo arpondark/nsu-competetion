@@ -10,6 +10,8 @@ import { formatDhakaDateTime, formatRelativeToSimClock, formatUtcTooltip } from 
 import { feedLabel, humanize, number } from "@/lib/operations";
 import { useOperations } from "@/lib/useOperations";
 import type { FeedStatusItem, IngestResult } from "@/lib/types";
+import { ActivityFeed } from "@/components/ActivityFeed";
+import { fetchLatestEventSeq } from "@/lib/events";
 
 export default function DataPage() {
   const client = useQueryClient();
@@ -19,11 +21,15 @@ export default function DataPage() {
   const status = useQuery({ queryKey: queryKeys.systemStatus, queryFn: fetchSystemStatus, refetchInterval: POLL_INTERVAL_MS });
   const rejects = useQuery({ queryKey: queryKeys.rejects, queryFn: fetchRejects });
   const batches = useQuery({ queryKey: queryKeys.batches, queryFn: fetchBatches });
-  const upload = useMutation({ mutationFn: uploadIngestFiles, onSuccess: data => { setResult(data); setFiles([]); void client.invalidateQueries(); } });
+  const [logSince, setLogSince] = useState<number>();
+  const upload = useMutation({ mutationFn: async (picked: File[]) => { setLogSince(await fetchLatestEventSeq()); return uploadIngestFiles(picked); }, onSuccess: data => { setResult(data); setFiles([]); void client.invalidateQueries(); } });
   const details = new Map(records.map(row => [row.dma_id,row]));
   const feeds = areas.flatMap<{area: typeof areas[number]; feed?: FeedStatusItem}>(area => {
     const explicit = status.data?.feeds.filter(feed => feed.dma_id === area.dma_id) ?? [];
-    return explicit.length ? explicit.map(feed => ({area,feed})) : [{area,feed: undefined}];
+    if (explicit.length) return explicit.map(feed => ({area,feed}));
+    // No feed-status file replayed yet: use the feed state the engine assessed for this area.
+    const fresh = area.assessment?.data_freshness;
+    return [{area,feed: fresh ? { dma_id: area.dma_id, dma_name: area.name, pressure_feed: fresh.pressure_feed, pressure_last_live_at: fresh.pressure_last_live_at } : undefined}];
   });
   return <div className="ops-stack">
     <div className="ops-heading"><div><h1>Data & sensors</h1><p>Inspect received sensor metadata, quality flags and ingestion history.</p></div><Link href="/replay" className="ops-outline">Scenario replay <ArrowRight size={14} /></Link></div>
@@ -46,9 +52,14 @@ export default function DataPage() {
         <button type="submit" className="ops-primary" disabled={!files.length || upload.isPending || status.isError}><Upload size={14} />{upload.isPending ? "Validating…" : "Upload and validate"}</button>
       </form>
       {upload.isError && <p className="ops-empty text-error" role="alert">{upload.error.message}</p>}
-      {result && <p className="ops-empty" role="status">Upload processed. {result.total_accepted} accepted · {result.total_rejected} rejected.</p>}
+      {result && <div role="status">
+        <p className="ops-empty">Upload processed. <strong>{result.total_accepted}</strong> rows accepted · <strong>{result.total_rejected}</strong> rejected.</p>
+        <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>File</th><th>Accepted</th><th>Rejected</th></tr></thead><tbody>{result.files.map(file => <tr key={file.filename}><td>{file.filename}</td><td>{file.accepted}</td><td className={file.rejected ? "text-error" : undefined}>{file.rejected}</td></tr>)}</tbody></table></div>
+        {!!result.rejects.length && <div className="ops-table-scroll data-log"><table className="ops-table"><thead><tr><th>File</th><th>Row</th><th>Why it was rejected</th></tr></thead><tbody>{result.rejects.map(row => <tr key={row.id}><td>{row.filename}</td><td>{row.row_number}</td><td>{row.reason}</td></tr>)}</tbody></table></div>}
+      </div>}
       {status.data?.data_note && <p className="plot-caption">{status.data.data_note}</p>}
     </section>
+    <ActivityFeed key={logSince ?? "latest"} since={logSince} active={upload.isPending} title={logSince == null ? "Live activity log" : "Upload log"} note={logSince == null ? "Latest backend events. Upload a file to follow its validation row by row." : "What the backend did with your files: each batch, every rejected row with its reason, then the ranking refresh."} height={320} />
     <section className="ops-panel"><div className="ops-section-head"><h2>Validation errors</h2><span>{number(rejects.data?.length)} recorded</span></div>
       {rejects.data?.length ? <div tabIndex={0} role="region" aria-label="Validation errors" className="ops-table-scroll data-log"><table className="ops-table"><thead><tr><th>File</th><th>Row</th><th>Reason</th><th>Source detail</th></tr></thead><tbody>{rejects.data.map(row => <tr key={row.id}><td>{row.filename}</td><td>{row.row_number}</td><td>{row.reason.replace(/^([A-Z_]+): /, "")}</td><td><details><summary>View rejected record</summary><code>{row.reason}<br />{row.raw_row}</code></details></td></tr>)}</tbody></table></div> : <p className="ops-empty">{rejects.isPending ? "Loading validation errors…" : rejects.isError ? "Validation errors unavailable." : "No rejected rows recorded."}</p>}
     </section>

@@ -2,6 +2,7 @@ package com.shazan.NeuraHack2026.backend.api;
 
 import com.shazan.NeuraHack2026.backend.explain.ExplanationService;
 import com.shazan.NeuraHack2026.backend.intel.IntelligenceService;
+import com.shazan.NeuraHack2026.backend.observability.ActivityLog;
 import com.shazan.NeuraHack2026.backend.persistence.RankingRepository;
 import com.shazan.NeuraHack2026.backend.store.DataStore;
 import com.shazan.NeuraHack2026.intelligence.IntelligenceProperties;
@@ -10,6 +11,7 @@ import com.shazan.NeuraHack2026.intelligence.history.HistoryGenerator;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.RoleToggles;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.*;
@@ -26,9 +28,12 @@ public class SystemController {
     private final ExplanationService explanations;
     private final RankingRepository rankings;
     private final IntelligenceProperties props;
+    private final ActivityLog activity;
 
     public SystemController(SimulatedClock clock, DataStore store, IntelligenceService intel, RoleToggles toggles,
-                            ExplanationService explanations, RankingRepository rankings, IntelligenceProperties props) {
+                            ExplanationService explanations, RankingRepository rankings, IntelligenceProperties props,
+                            ActivityLog activity) {
+        this.activity = activity;
         this.clock = clock;
         this.store = store;
         this.intel = intel;
@@ -57,6 +62,20 @@ public class SystemController {
         out.put("llm", explanations.status());
         out.put("data_counts", store.counts());
         out.put("data_note", HistoryGenerator.DATA_NOTE);
+        return out;
+    }
+
+    /**
+     * Live event feed (ingest batches, rejected rows, replays, engine runs, fusion decisions, case and crew
+     * changes, warnings). Poll with after = the last seq you have; after=-1 returns the newest page.
+     */
+    @GetMapping("/events")
+    public Map<String, Object> events(@RequestParam(defaultValue = "-1") long after,
+                                      @RequestParam(defaultValue = "300") int limit) {
+        int max = Math.max(1, Math.min(limit, 1000));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("latest_seq", activity.latestSeq());
+        out.put("events", activity.after(after < 0 ? 0 : after, max));
         return out;
     }
 

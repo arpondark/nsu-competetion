@@ -69,7 +69,7 @@ app:
     api-key: ${DEEPSEEK_API_KEY:}
     base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
     model: ${DEEPSEEK_MODEL:deepseek-chat}
-    timeout-ms: ${DEEPSEEK_TIMEOUT_MS:5000}
+    timeout-ms: ${DEEPSEEK_TIMEOUT_MS:15000}
 
 # All engine thresholds and weights (defaults live in IntelligenceProperties; override any here).
 intelligence:

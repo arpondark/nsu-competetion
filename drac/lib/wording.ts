@@ -1,4 +1,5 @@
 import type {
+  CaseStatus,
   ConfidenceLevel,
   EngineRoleStatus,
   FeedState,
@@ -10,7 +11,7 @@ import type {
  * Approved risk labels per FRONTEND.md Section 6.
  * Never display raw enum values in the UI.
  */
-export const RISK_TYPE_LABELS: Record<string, string> = {
+export const RISK_TYPE_LABELS: Record<RiskType, string> = {
   suspected_leak: "Suspected leak",
   reports_need_verification: "Reports need verification",
   likely_data_artifact: "Likely data artifact",
@@ -49,7 +50,7 @@ export function formatWorkOrderCategory(category: string): string {
   return WORK_ORDER_LABELS[category] ?? category.replace(/_/g, " ");
 }
 
-export const CASE_STATUS_LABELS: Record<string, string> = {
+export const CASE_STATUS_LABELS: Record<CaseStatus, string> = {
   open: "Open",
   assigned: "Assigned",
   acknowledged: "Acknowledged",
@@ -57,11 +58,6 @@ export const CASE_STATUS_LABELS: Record<string, string> = {
   escalated: "Escalated",
   closed: "Closed",
 };
-
-export function formatCaseStatus(status?: string | null): string {
-  if (!status) return "Open";
-  return CASE_STATUS_LABELS[status.toLowerCase()] ?? status;
-}
 
 export const CONFIDENCE_LEVEL_LABELS: Record<ConfidenceLevel, string> = {
   high: "High confidence",

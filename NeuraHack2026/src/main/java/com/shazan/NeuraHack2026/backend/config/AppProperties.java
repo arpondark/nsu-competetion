@@ -24,7 +24,7 @@ public class AppProperties {
         private String apiKey = "";
         private String baseUrl = "https://api.deepseek.com";
         private String model = "deepseek-chat";
-        private long timeoutMs = 5000;
+        private long timeoutMs = 15000;
 
         public boolean enabled() {
             return apiKey != null && !apiKey.isBlank();

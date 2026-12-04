@@ -4,13 +4,25 @@ export type RiskType =
   | "suspected_leak"
   | "reports_need_verification"
   | "likely_data_artifact"
+  | "data_artifact"
+  | "suspected_leak_with_demand"
+  | "unclassified"
   | "unusual_pattern"
   | "pressure_issue"
   | "demand_surge"
+  | "report_driven_suspicion"
+  | "suspected_physical_loss"
+  | "billing_artifact"
+  | "citizen_report_cluster"
+  | "legitimate_demand_surge"
+  | "recovery"
+  | "night_flow_only_anomaly"
+  | "insufficient_evidence"
   | "normal";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
-export type FeedState = "live" | "stale" | "offline";
+/** "none": the area has no pressure sensor. */
+export type FeedState = "live" | "stale" | "offline" | "none";
 export type EngineRoleStatus = "OK" | "DEGRADED" | "UNAVAILABLE";
 export type EngineRoleName = "temporal" | "hydraulic" | "reports";
 
@@ -18,6 +30,36 @@ export interface CrewSuggestion {
   crew_id: string | null;
   crew_type?: string | null;
   reason: string;
+}
+
+export interface ComponentScores {
+  /** null when the role could not score (for example, an offline pressure feed). */
+  water_anomaly: number | null;
+  hydraulic: number | null;
+  complaint: number | null;
+  impact: number | null;
+  urgency?: number | null;
+  fused_risk?: number | null;
+  manual_verification?: number | null;
+}
+
+export interface RoleAssessments {
+  temporal: {
+    status: EngineRoleStatus;
+    pattern?: RiskType;
+    score?: number;
+  };
+  hydraulic: {
+    status: EngineRoleStatus;
+    sensor_reliability?: number;
+    score?: number;
+  };
+  reports: {
+    status: EngineRoleStatus;
+    distinct_themes?: number;
+    total_reports?: number;
+    score?: number;
+  };
 }
 
 export interface EvidenceEntry {
@@ -32,244 +74,316 @@ export interface EvidenceEntry {
   observed_at?: string;
 }
 
+export interface AlternativeConsidered {
+  type: string;
+  ruled_out: string;
+  supported?: string;
+}
+
+export interface ModelEvidence {
+  code: string;
+  source: string;
+  detail: Record<string, unknown>;
+}
+
+export interface ModelResult {
+  score: number | null;
+  reliability: number | null;
+  status: string;
+  observation_timestamp: string | null;
+  detected_patterns: string[];
+  supporting_evidence: ModelEvidence[];
+  contradictory_evidence: ModelEvidence[];
+  missing_evidence: string[];
+  limitations: string[];
+}
+
+export interface PredictionDetail {
+  model_results: Partial<Record<"temporal" | "hydraulic" | "citizen_nlp", ModelResult>>;
+  primary_pattern: string;
+  alternative_hypotheses: string[];
+  effective_role_weights: Record<string, number>;
+  confidence_components: Record<string, unknown>;
+  impact_components: Record<string, unknown>;
+  conflicting_evidence: ModelEvidence[];
+  supporting_evidence: ModelEvidence[];
+  review_reasons: string[];
+  degraded: boolean;
+}
+
+export interface MetricReading {
+  ts: string;
+  nf: number | null;
+  inflow: number | null;
+  consumption: number | null;
+  apparent_loss: number | null;
+  flags?: string[] | null;
+  is_synthetic: boolean;
+  source?: string;
+}
+
+export interface CriticalSite {
+  site_id: string;
+  name: string;
+  site_type: string;
+  dma_id: string;
+  lat: number;
+  lon: number;
+}
+
+export interface CitizenReading {
+  report_id: string;
+  root_id: string | null;
+  text?: string | null;
+  theme?: string | null;
+  duplicate_method?: string | null;
+  tentative_duplicate_parent?: string | null;
+}
+
+export interface DataFreshness {
+  prediction?: PredictionDetail;
+  metrics_observed_at: string | null;
+  pressure_feed: FeedState;
+  pressure_last_live_at?: string;
+  metric_flags?: string[];
+}
+
+export interface BilingualExplanation {
+  en: string;
+  bn: string;
+  source?: "template" | "ai";
+  generated_at?: string;
+}
+
 export interface DmaAssessment {
   dma_id: string;
   dma_name?: string;
+  zone?: string;
+  case_id?: string;
   rank: number;
-  priority_score: number;
+  priority_score: number | null;
   confidence: number;
   confidence_level: ConfidenceLevel;
   confidence_reasons: string[];
   risk_type: RiskType;
   review_required: boolean;
   recommended_action: string;
-  crew_type_needed?: string | null;
-  crew_suggestion: CrewSuggestion;
-  scores: Record<string, number>;
-  roles: Record<string, Record<string, unknown>>;
+  /** null when the area needs no crew (e.g. risk type "normal"). */
+  crew_suggestion: CrewSuggestion | null;
+  scores: ComponentScores;
+  roles: RoleAssessments;
   evidence: EvidenceEntry[];
-  alternatives_considered: Record<string, string>[];
+  alternatives_considered: AlternativeConsidered[];
   caveats: string[];
   human_decides: string[];
-  data_freshness: {
-    metrics_observed_at?: string;
-    pressure_feed?: FeedState | string;
-    pressure_last_live_at?: string;
-    [key: string]: unknown;
-  };
+  data_freshness: DataFreshness;
   rank_basis_as_of: string;
-  explanation?: Record<string, string>;
+  explanation?: BilingualExplanation;
   fallback_used: boolean;
   policy_version: string;
   computed_at: string;
+  /** true for the UI placeholder shown before the engine has assessed an area. */
+  pending?: boolean;
 }
 
 export interface PrioritiesResponse {
-  run_id: string;
-  sim_now: string;
-  computed_at: string;
+  computed_at?: string;
+  stale?: boolean;
+  items: DmaAssessment[];
+  as_of: string;
   policy_version: string;
   fallback_used: boolean;
-  global_ingest_status: string;
-  items: DmaAssessment[];
+  total_dmas: number;
 }
+
+export type CaseStatus =
+  | "open"
+  | "assigned"
+  | "acknowledged"
+  | "in_progress"
+  | "escalated"
+  | "closed";
+
+export type CaseActionType =
+  | "assign"
+  | "acknowledge"
+  | "start"
+  | "escalate"
+  | "record_note"
+  | "close";
 
 export interface CaseRecord {
   case_id: string;
   dma_id: string;
-  wo_id: string | null;
-  status: string;
-  owner_role: string | null;
-  assigned_crew_id: string | null;
+  dma_name: string;
+  wo_id?: string | null;
+  status: CaseStatus;
+  owner: string | null;
+  /** Crew holding this case; null when none (it is released on close or escalate). */
+  crew_id?: string | null;
   sent_to: string | null;
-  next_step: string | null;
-  opened_from_run: string | null;
+  assigned_crew_id?: string | null;
+  closed_at?: string | null;
+  next_step: string;
   created_at: string;
   updated_at: string;
-  closed_at: string | null;
-  resolution_code: string | null;
-}
-
-export interface AuditEntry {
-  id: number;
-  case_id: string;
-  wo_id: string | null;
-  actor_role: string;
-  action: string;
-  from_status: string | null;
-  to_status: string;
-  note: string | null;
-  sim_time: string;
-  wall_time: string;
-}
-
-export interface CaseDetailResponse {
-  case: CaseRecord;
-  latest_assessment: DmaAssessment | null;
+  resolution_code?: string | null;
+  assessment: DmaAssessment;
   audit: AuditEntry[];
 }
 
-export type CaseActionType = "assign" | "acknowledge" | "escalate" | "close";
-
-export interface ExplanationResponse {
-  dma_id: string;
-  lang: "en" | "bn";
-  text: string;
-  kind: "template" | "llm";
-  numbers_checked: boolean;
-  template: string;
-  fallback_reason: string | null;
-  generated_at: string;
-}
-
-export interface CrewActiveJob {
+export interface AuditEntry {
+  id: string;
   case_id: string;
-  dma_id: string;
-  status: string;
+  actor: string;
+  role: OperatorRole;
+  from_status: CaseStatus | "new";
+  to_status: CaseStatus;
+  action: CaseActionType | "create";
+  note: string;
+  timestamp: string;
 }
 
-export interface CrewLive {
-  crew_id: string;
-  crew_name: string;
-  crew_type: string;
-  shift: string;
-  shift_start: string;
-  shift_end: string;
-  on_shift: boolean;
-  roster_status: string;
-  status: "available" | "busy" | "off_shift" | string;
-  max_jobs: number;
-  active_jobs: number;
-  jobs_left: number;
-  jobs: CrewActiveJob[];
-  reason: string;
+export interface NightFlowPoint {
+  date: string;
+  observed_at: string;
+  night_flow_kl_h: number;
+  baseline_median_kl_h: number | null;
+  baseline_low_kl_h: number | null;
+  baseline_high_kl_h: number | null;
+  synthetic: boolean;
 }
 
-export interface CrewsResponse {
-  sim_now: string;
-  crews: CrewLive[];
+export interface ApparentLossPoint {
+  date: string;
+  apparent_loss_kl: number;
+  baseline_kl: number | null;
+  billing_batch: boolean;
+  synthetic: boolean;
 }
 
-export interface DmaListItem {
-  dma_id: string;
-  name: string;
-  zone_code: string;
-  centroid: { lat: number; lon: number };
-  population_est: number | null;
-  has_boundary: boolean;
+export interface ReportTheme {
+  theme_id: string;
+  label: string;
+  member_count: number;
+  duplicates_collapsed: number;
+  channels: string[];
+  needs_review: boolean;
+  sample_ids: string[];
 }
 
-export interface DmaMetricPoint {
-  ts: string;
-  nf: number | null;
-  inflow: number | null;
-  consumption: number | null;
-  apparent_loss: number | null;
-  flags: string[];
-  is_synthetic: boolean;
-  source: string | null;
-}
-
-export interface PressureEventRecord {
+export interface PressureEvent {
   event_id: string;
-  dma_id: string;
-  ts_start: string;
-  ts_end: string | null;
-  severity: string;
+  severity: "high" | "medium" | "low";
   pressure_kpa: number;
-  sensor_id: string;
-  feed_status: string;
+  started_at: string;
+  status: "open" | "resolved";
+  summary: string;
 }
 
-export interface WorkOrderRecord {
+export interface WorkOrder {
   wo_id: string;
-  dma_id: string;
+  category: string;
+  status: "open" | "in_progress" | "closed";
   opened_at: string;
-  type: string;
-  status: string;
-  priority_hint: string | null;
-  sla_hours_remaining: number | null;
-  assignee_role: string | null;
-  closed_at: string | null;
-  resolution_code: string | null;
-  notes: string | null;
-}
-
-export interface SensorFeedRecord {
-  sensor_id: string;
-  dma_id: string;
-  feed_status: FeedState | string;
-  last_live_at: string | null;
-}
-
-export interface AnalyzedReportEntry {
-  report: {
-    report_id: string;
-    ts: string;
-    channel: string;
-    dma_id: string | null;
-    needs_review: boolean;
-    candidate_dmas: string[];
-    root_id: string;
-    duplicate_of: string | null;
-  };
-  text: string;
-  theme: string | null;
+  sla_hours_left: number | null;
+  closed_at?: string | null;
+  owner?: string | null;
+  resolution?: string | null;
+  summary: string;
 }
 
 export interface DmaDetailResponse {
-  dma: {
-    dma_id: string;
-    name: string;
-    zone_code: string;
-    centroid: { lat: number; lon: number };
-    population_est: number | null;
-    pipe_km_est: number | null;
-    boundary_geojson: string | null;
-  };
-  sim_now: string;
-  latest_assessment: DmaAssessment | null;
-  metrics: DmaMetricPoint[];
-  flag_overlays: { dma_id: string; ts: string; data_quality_flags: string[] }[];
-  pressure_events: PressureEventRecord[];
-  feed_status: SensorFeedRecord[];
-  work_orders: WorkOrderRecord[];
-  reports_with_themes: AnalyzedReportEntry[];
+  dma_id: string;
+  dma_name: string;
+  zone: string;
+  coordinates: { lat: number; lng: number } | null;
+  boundary?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  population_est?: number;
+  assessment: DmaAssessment;
+  night_flow_series: NightFlowPoint[];
+  apparent_loss_series: ApparentLossPoint[];
+  report_themes: ReportTheme[];
+  pressure_events: PressureEvent[];
+  work_orders: WorkOrder[];
+  metrics?: MetricReading[];
+  critical_sites?: CriticalSite[];
+  citizen_reports?: CitizenReading[];
+  flag_overlays?: { ts: string; data_quality_flags: string[] }[];
+}
+
+export interface FeedStatusItem {
+  dma_id: string;
+  dma_name: string;
+  sensor_id?: string;
+  pressure_feed: FeedState;
+  pressure_last_live_at?: string;
+}
+
+export interface CrewAvailability {
+  crew_id: string;
+  crew_name: string;
+  status: string;
+  on_shift: boolean;
+  remaining_capacity: number | null;
+  crew_type?: string;
+  shift?: string;
+  shift_start?: string | null;
+  shift_end?: string | null;
 }
 
 export interface SystemStatusResponse {
-  sim_now: string;
-  global_ingest_status: string;
-  feeds: SensorFeedRecord[];
-  roles: Record<
-    string,
-    {
-      enabled: boolean;
-      last_status_counts: Record<string, number>;
-    }
-  >;
-  fallback_used: boolean;
+  last_prediction_at?: string | null;
+  data_counts?: Record<string, number>;
+  data_note?: string;
+  llm?: { enabled?: boolean; model?: string; last_error?: string | null };
+  last_run?: { duration_ms?: number; trigger?: string; last_persist_error?: string | null };
+  intelligence_status?: "operational" | "degraded" | "manual_review" | "stale" | "unavailable";
+  crews?: CrewAvailability[];
+  status: "healthy" | "degraded";
+  sim_clock_utc: string;
   policy_version: string;
-  last_run: Record<string, unknown>;
-  llm: Record<string, unknown>;
-  data_counts: Record<string, number>;
-  data_note: string;
+  fallback_used: boolean;
+  degraded_dmas: string[];
+  roles: Record<EngineRoleName, {
+    status: EngineRoleStatus;
+    enabled: boolean;
+    last_run_at: string;
+    note?: string;
+  }>;
+  feeds: FeedStatusItem[];
+  ingest_status?: string;
+  last_error?: string | null;
 }
 
-export interface ScenarioInfo {
-  id: string;
-  title: string;
-  description: string;
-  affected_dma_ids: string[];
+export interface FileIngestStat {
+  filename: string;
+  accepted: number;
+  rejected: number;
 }
 
 export interface RejectRow {
-  id?: number | string;
-  batch_id?: string;
-  file_name?: string;
-  filename?: string;
-  row_number?: number;
-  reason?: string;
-  raw_row?: string;
-  created_at?: string;
+  id: string;
+  filename: string;
+  row_number: number;
+  reason: string;
+  raw_row: string;
+  rejected_at: string;
+}
+
+export interface ReplayCheckpoint {
+  as_of: string;
+  run_id: string | null;
+  intelligence_status: string;
+  items: { dma_id: string; rank: number; primary_pattern: string; recommended_action: string }[];
+}
+
+export interface IngestResult {
+  checkpoints?: ReplayCheckpoint[];
+  scenario_id?: string;
+  total_accepted: number;
+  total_rejected: number;
+  files: FileIngestStat[];
+  rejects: RejectRow[];
+  ran_at: string;
 }

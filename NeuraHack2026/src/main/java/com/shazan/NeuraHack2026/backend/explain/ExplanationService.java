@@ -28,6 +28,9 @@ public class ExplanationService {
     private final SimulatedClock clock;
     private final Map<String, Map<String, Object>> cache = new ConcurrentHashMap<>();
     private volatile String lastError;
+    private volatile java.time.Instant lastErrorAt;
+    private volatile java.time.Instant lastSuccessAt;
+    private static final int CACHE_MAX = 500;
 
     public ExplanationService(IntelligenceService intel, DeepSeekClient llm, SimulatedClock clock) {
         this.intel = intel;
@@ -43,7 +46,21 @@ public class ExplanationService {
         IntelligenceService.LatestRanking latest = intel.requireLatest();
         DmaAssessment a = latest.run().forDma(dmaId).orElseThrow(() -> ApiException.notFound("assessment for DMA", dmaId));
         String key = latest.run().runId() + "|" + dmaId + "|" + l;
-        return cache.computeIfAbsent(key, k -> build(a, l));
+        Map<String, Object> hit = cache.get(key);
+        if (hit != null) {
+            return hit;
+        }
+        // Built outside any lock: a slow model call must not block other explanations.
+        Map<String, Object> built = build(a, l);
+        // A failed or timed-out call is not cached, so the next request tries the model again.
+        if (!Boolean.TRUE.equals(built.get("retryable"))) {
+            if (cache.size() >= CACHE_MAX) {
+                cache.clear(); // old runs' explanations are never read again
+            }
+            cache.put(key, built);
+        }
+        built.remove("retryable");
+        return built;
     }
 
     private Map<String, Object> build(DmaAssessment a, String lang) {
@@ -51,6 +68,7 @@ public class ExplanationService {
         String kind = "template";
         String text = template;
         String fallbackReason = null;
+        boolean retryable = false;
         if (!llm.enabled()) {
             fallbackReason = "llm disabled (no DEEPSEEK_API_KEY)";
         } else {
@@ -62,14 +80,19 @@ public class ExplanationService {
                 if (v.ok()) {
                     text = reply.trim();
                     kind = "llm";
+                    lastSuccessAt = java.time.Instant.now();
                 } else {
                     fallbackReason = v.reason();
                 }
             } catch (Exception e) {
-                fallbackReason = "llm call failed: " + e.getClass().getSimpleName();
+                fallbackReason = "llm call failed: " + e.getClass().getSimpleName()
+                        + (e instanceof java.util.concurrent.TimeoutException ? " (no reply within "
+                        + llm.timeoutMs() + " ms; template used, will retry on next request)" : "");
+                retryable = true;
             }
             if (fallbackReason != null) {
                 lastError = fallbackReason;
+                lastErrorAt = java.time.Instant.now();
                 log.atWarn().addKeyValue("event", "llm_fallback").addKeyValue("reason", fallbackReason).log("llm_fallback");
             }
         }
@@ -82,6 +105,7 @@ public class ExplanationService {
         out.put("template", template);
         out.put("fallback_reason", fallbackReason);
         out.put("generated_at", clock.now());
+        out.put("retryable", retryable);
         return out;
     }
 
@@ -104,7 +128,12 @@ public class ExplanationService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("enabled", llm.enabled());
         m.put("model", llm.model());
-        m.put("last_error", lastError);
+        // Only report the error while it is the latest outcome; a later success clears it.
+        boolean stale = lastErrorAt != null && lastSuccessAt != null && lastSuccessAt.isAfter(lastErrorAt);
+        m.put("last_error", stale ? null : lastError);
+        m.put("last_error_at", stale ? null : lastErrorAt);
+        m.put("last_success_at", lastSuccessAt);
+        m.put("timeout_ms", llm.timeoutMs());
         return m;
     }
 

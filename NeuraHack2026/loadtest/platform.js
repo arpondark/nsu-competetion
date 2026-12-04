@@ -97,7 +97,7 @@ export const options = {
     http_req_failed: [strict ? 'rate<0.01' : 'rate<0.05'],
     // core API calls only; explanations (DeepSeek, seconds) and engine runs have their own limits
     'http_req_duration{kind:api}': [strict ? 'p(95)<500' : 'p(95)<2000'],
-    t_explanation: ['p(95)<10000'],
+    t_explanation: ['p(95)<20000'],
     t_intelligence_run: ['p(95)<15000'],
     t_priorities: [strict ? 'p(95)<300' : 'p(95)<1500'],
     business_checks_ok: ['rate>0.99'],

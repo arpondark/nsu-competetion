@@ -256,3 +256,35 @@
   .toolbar-context { flex-shrink: 0; }
   .operator-select { width: 114px; padding-inline: 7px; }
 }
+
+/* ---- live activity log (ActivityFeed) ---- */
+.activity-feed h2 { display: flex; align-items: center; gap: 6px; }
+.activity-tools { display: flex; align-items: center; gap: 8px; }
+.activity-live { font-size: 11px; font-weight: 700; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.activity-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9aa4ad; }
+.activity-live.is-live { color: #1d7a46; }
+.activity-live.is-live::before { background: #1d9a55; animation: activity-pulse 1s ease-in-out infinite; }
+@keyframes activity-pulse { 50% { opacity: .3; } }
+.activity-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+.activity-filters button { font-size: 11.5px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: white; color: var(--muted); }
+.activity-filters button[aria-pressed="true"] { background: #1f2b31; border-color: #1f2b31; color: white; }
+.activity-list { margin: 0; padding: 6px 0; list-style: none; overflow-y: auto; background: #0f171b; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.activity-list li { display: grid; grid-template-columns: 92px 74px 1fr; gap: 10px; padding: 3px 14px; color: #d9e2e7; line-height: 1.45; }
+.activity-list li:hover { background: #18242a; }
+.activity-list time { color: #7f8f98; }
+.activity-kind { font-weight: 700; text-transform: uppercase; font-size: 10.5px; letter-spacing: .03em; padding-top: 1px; }
+.activity-list li[data-kind="ingest"] .activity-kind { color: #6cc4e0; }
+.activity-list li[data-kind="reject"] .activity-kind,.activity-list li[data-kind="reject"] .activity-text { color: #f0a35c; }
+.activity-list li[data-kind="engine"] .activity-kind { color: #a7b4bb; }
+.activity-list li[data-kind="fusion"] .activity-kind { color: #b89cf0; }
+.activity-list li[data-kind="case"] .activity-kind { color: #74d39a; }
+.activity-list li[data-kind="warn"] .activity-kind,.activity-list li[data-kind="warn"] .activity-text { color: #ff8a80; }
+.activity-empty { display: block !important; color: #7f8f98 !important; padding: 14px !important; }
+
+/* ---- scenario upload on the replay page ---- */
+.scenario-upload { display: grid; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+.scenario-upload h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin: 0; }
+.scenario-upload p { font-size: 11.5px; color: var(--muted); margin: 0; line-height: 1.45; }
+.scenario-upload code { font-size: 10.5px; background: #f1f4f6; padding: 0 3px; border-radius: 3px; }
+.scenario-upload .ops-primary { justify-self: start; }
+.scenario-custom-tag { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: #6b4fb8; background: #f1ecfb; padding: 1px 5px; border-radius: 3px; }

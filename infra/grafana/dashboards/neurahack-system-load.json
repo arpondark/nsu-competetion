@@ -9,7 +9,7 @@
   ],
   "timezone": "browser",
   "editable": true,
-  "refresh": "5s",
+  "refresh": "10s",
   "schemaVersion": 41,
   "time": {
     "from": "now-15m",
@@ -207,7 +207,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])) * 60",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])) * 60",
           "legendFormat": "",
           "refId": "C"
         }
@@ -265,7 +265,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\", outcome=\"SERVER_ERROR\"}[1m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])), 1e-9) * 100",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\", outcome=\"SERVER_ERROR\"}[$__rate_interval])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])), 1e-9) * 100",
           "legendFormat": "",
           "refId": "D"
         }
@@ -331,7 +331,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])))",
           "legendFormat": "",
           "refId": "E"
         }
@@ -434,7 +434,7 @@
     },
     {
       "type": "row",
-      "title": "CPU & memory",
+      "title": "Data ingest & scenario replays (updates live while you replay or upload)",
       "id": 8,
       "collapsed": false,
       "gridPos": {
@@ -446,17 +446,17 @@
       "panels": []
     },
     {
-      "type": "timeseries",
-      "title": "CPU usage",
+      "type": "stat",
+      "title": "Rows accepted",
       "id": 9,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Backend JVM CPU vs total CPU of the Docker VM. If the whole machine is at 100% the load test itself may be the bottleneck.",
+      "description": "Rows that passed schema validation in the selected time range.",
       "gridPos": {
-        "h": 8,
-        "w": 12,
+        "h": 4,
+        "w": 4,
         "x": 0,
         "y": 6
       },
@@ -466,9 +466,552 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
+          "expr": "sum(increase(ingest_rows_total{job=\"neurahack-backend\", result=\"accepted\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "G"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "0",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Rows rejected",
+      "id": 10,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Rows rejected and logged (bad timestamp, unknown DMA, out-of-range value...). See the log panel below.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(ingest_rows_total{job=\"neurahack-backend\", result=\"rejected\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "H"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "0",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Scenario replays",
+      "id": 11,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(scenario_replays_total{job=\"neurahack-backend\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "I"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "0",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "File uploads",
+      "id": 12,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(ingest_uploads_total{job=\"neurahack-backend\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "J"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "0",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Baseline resets",
+      "id": 13,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(data_resets_total{job=\"neurahack-backend\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "K"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "0",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Case transitions",
+      "id": 14,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Assign, acknowledge, start, escalate and close actions.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(case_transitions_total{job=\"neurahack-backend\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "L"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "0",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Ingested rows by file type",
+      "id": 15,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (entity) (increase(ingest_rows_total{job=\"neurahack-backend\", result=\"accepted\"}[$__rate_interval]))",
+          "legendFormat": "{{entity}} accepted",
+          "refId": "M"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (entity) (increase(ingest_rows_total{job=\"neurahack-backend\", result=\"rejected\"}[$__rate_interval]))",
+          "legendFormat": "{{entity}} REJECTED",
+          "refId": "N"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Replays, ranking runs & case actions",
+      "id": 16,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (scenario) (increase(scenario_replays_total{job=\"neurahack-backend\"}[$__rate_interval]))",
+          "legendFormat": "replay {{scenario}}",
+          "refId": "O"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(intel_run_seconds_count{job=\"neurahack-backend\"}[$__rate_interval]))",
+          "legendFormat": "ranking runs",
+          "refId": "P"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (action) (increase(case_transitions_total{job=\"neurahack-backend\"}[$__rate_interval]))",
+          "legendFormat": "case {{action}}",
+          "refId": "Q"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Replay & ingest log (every batch, rejected row, ranking run, fusion decision, case change)",
+      "id": 17,
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "expr": "{service=\"backend\"} | json | __error__=\"\" | event=~\"ingest_batch_completed|ingest_row_rejected|scenario_replayed|upload_received|data_reset|samples_loaded|intel_run_finished|intel_run_aborted|fallback_used|role_failed|fusion_decision|case_transition|crew_released\" | line_format \"{{.level}} {{.event}}  {{if .file}}file={{.file}} {{end}}{{if .row}}row={{.row}} {{end}}{{if .reason_code}}{{.reason_code}}: {{.reason}} {{end}}{{if .scenario}}scenario={{.scenario}} {{end}}{{if .accepted}}accepted={{.accepted}} rejected={{.rejected}} {{end}}{{if .dma}}{{.dma}} {{.risk_type}} priority={{.priority}} confidence={{.confidence}} review={{.review_required}} {{end}}{{if .case_id}}{{.case_id}} {{.action}} {{.from}}->{{.to}} {{.crew_id}} {{end}}{{if .duration_ms}}{{.dma_count}} areas in {{.duration_ms}} ms{{end}}\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      }
+    },
+    {
+      "type": "row",
+      "title": "CPU & memory",
+      "id": 18,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU usage",
+      "id": 19,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Backend JVM CPU vs total CPU of the Docker VM. If the whole machine is at 100% the load test itself may be the bottleneck.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 31
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "expr": "max(process_cpu_usage{job=\"neurahack-backend\"}) * 100",
           "legendFormat": "backend JVM",
-          "refId": "G"
+          "refId": "R"
         },
         {
           "datasource": {
@@ -477,7 +1020,7 @@
           },
           "expr": "max(system_cpu_usage{job=\"neurahack-backend\"}) * 100",
           "legendFormat": "whole machine (Docker VM)",
-          "refId": "H"
+          "refId": "S"
         }
       ],
       "fieldConfig": {
@@ -518,7 +1061,7 @@
     {
       "type": "timeseries",
       "title": "Memory",
-      "id": 10,
+      "id": 20,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -528,7 +1071,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 6
+        "y": 31
       },
       "targets": [
         {
@@ -538,7 +1081,7 @@
           },
           "expr": "sum(jvm_memory_used_bytes{job=\"neurahack-backend\", area=\"heap\"})",
           "legendFormat": "heap used",
-          "refId": "I"
+          "refId": "T"
         },
         {
           "datasource": {
@@ -547,7 +1090,7 @@
           },
           "expr": "sum(jvm_memory_committed_bytes{job=\"neurahack-backend\", area=\"heap\"})",
           "legendFormat": "heap committed",
-          "refId": "J"
+          "refId": "U"
         },
         {
           "datasource": {
@@ -556,7 +1099,7 @@
           },
           "expr": "sum(jvm_memory_max_bytes{job=\"neurahack-backend\", area=\"heap\"})",
           "legendFormat": "heap max",
-          "refId": "K"
+          "refId": "V"
         },
         {
           "datasource": {
@@ -565,7 +1108,7 @@
           },
           "expr": "sum(jvm_memory_used_bytes{job=\"neurahack-backend\", area=\"nonheap\"})",
           "legendFormat": "non-heap used",
-          "refId": "L"
+          "refId": "W"
         }
       ],
       "fieldConfig": {
@@ -605,7 +1148,7 @@
     {
       "type": "timeseries",
       "title": "GC pause time (per second)",
-      "id": 11,
+      "id": 21,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -615,7 +1158,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 14
+        "y": 39
       },
       "targets": [
         {
@@ -623,9 +1166,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (gc) (rate(jvm_gc_pause_seconds_sum{job=\"neurahack-backend\"}[1m]))",
+          "expr": "sum by (gc) (rate(jvm_gc_pause_seconds_sum{job=\"neurahack-backend\"}[$__rate_interval]))",
           "legendFormat": "{{gc}}",
-          "refId": "M"
+          "refId": "X"
         }
       ],
       "fieldConfig": {
@@ -665,7 +1208,7 @@
     {
       "type": "timeseries",
       "title": "Threads",
-      "id": 12,
+      "id": 22,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -675,7 +1218,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 14
+        "y": 39
       },
       "targets": [
         {
@@ -685,7 +1228,7 @@
           },
           "expr": "max(jvm_threads_live_threads{job=\"neurahack-backend\"})",
           "legendFormat": "live",
-          "refId": "N"
+          "refId": "Y"
         },
         {
           "datasource": {
@@ -694,7 +1237,7 @@
           },
           "expr": "sum(tomcat_threads_busy_threads{job=\"neurahack-backend\"})",
           "legendFormat": "busy HTTP workers",
-          "refId": "O"
+          "refId": "Z"
         }
       ],
       "fieldConfig": {
@@ -734,7 +1277,7 @@
     {
       "type": "timeseries",
       "title": "Database connection pool",
-      "id": 13,
+      "id": 23,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -744,7 +1287,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 14
+        "y": 39
       },
       "targets": [
         {
@@ -754,7 +1297,7 @@
           },
           "expr": "sum(hikaricp_connections_active{job=\"neurahack-backend\"})",
           "legendFormat": "active",
-          "refId": "P"
+          "refId": "A"
         },
         {
           "datasource": {
@@ -763,7 +1306,7 @@
           },
           "expr": "sum(hikaricp_connections_idle{job=\"neurahack-backend\"})",
           "legendFormat": "idle",
-          "refId": "Q"
+          "refId": "B"
         },
         {
           "datasource": {
@@ -772,7 +1315,7 @@
           },
           "expr": "sum(hikaricp_connections_pending{job=\"neurahack-backend\"})",
           "legendFormat": "waiting for a connection",
-          "refId": "R"
+          "refId": "C"
         }
       ],
       "fieldConfig": {
@@ -812,20 +1355,20 @@
     {
       "type": "row",
       "title": "API traffic",
-      "id": 14,
+      "id": 24,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 47
       },
       "panels": []
     },
     {
       "type": "timeseries",
       "title": "Requests / min by endpoint",
-      "id": 15,
+      "id": 25,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -835,7 +1378,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 23
+        "y": 48
       },
       "targets": [
         {
@@ -843,9 +1386,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (method, uri) (rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])) * 60",
+          "expr": "sum by (method, uri) (rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])) * 60",
           "legendFormat": "{{method}} {{uri}}",
-          "refId": "S"
+          "refId": "D"
         }
       ],
       "fieldConfig": {
@@ -885,7 +1428,7 @@
     {
       "type": "timeseries",
       "title": "Responses by status / min",
-      "id": 16,
+      "id": 26,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -895,7 +1438,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 23
+        "y": 48
       },
       "targets": [
         {
@@ -903,9 +1446,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])) * 60",
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])) * 60",
           "legendFormat": "{{status}}",
-          "refId": "T"
+          "refId": "E"
         }
       ],
       "fieldConfig": {
@@ -945,7 +1488,7 @@
     {
       "type": "timeseries",
       "title": "Failure rate %",
-      "id": 17,
+      "id": 27,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -955,7 +1498,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 31
+        "y": 56
       },
       "targets": [
         {
@@ -963,18 +1506,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\", outcome=\"SERVER_ERROR\"}[1m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])), 1e-9) * 100",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\", outcome=\"SERVER_ERROR\"}[$__rate_interval])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])), 1e-9) * 100",
           "legendFormat": "5xx (server errors)",
-          "refId": "U"
+          "refId": "F"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\", outcome=\"CLIENT_ERROR\"}[1m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])), 1e-9) * 100",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\", outcome=\"CLIENT_ERROR\"}[$__rate_interval])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])), 1e-9) * 100",
           "legendFormat": "4xx (bad requests)",
-          "refId": "V"
+          "refId": "G"
         }
       ],
       "fieldConfig": {
@@ -1014,7 +1557,7 @@
     {
       "type": "timeseries",
       "title": "Latency by endpoint (p95)",
-      "id": 18,
+      "id": 28,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1024,7 +1567,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 31
+        "y": 56
       },
       "targets": [
         {
@@ -1032,18 +1575,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])))",
           "legendFormat": "{{uri}}",
-          "refId": "W"
+          "refId": "H"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[1m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"neurahack-backend\", uri!~\"/actuator.*\"}[$__rate_interval])))",
           "legendFormat": "ALL p99",
-          "refId": "X"
+          "refId": "I"
         }
       ],
       "fieldConfig": {
@@ -1083,20 +1626,20 @@
     {
       "type": "row",
       "title": "Load test (k6) - live while `docker compose --profile loadtest run --rm k6` runs",
-      "id": 19,
+      "id": 29,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 39
+        "y": 64
       },
       "panels": []
     },
     {
       "type": "stat",
       "title": "Virtual users",
-      "id": 20,
+      "id": 30,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1106,7 +1649,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 40
+        "y": 65
       },
       "targets": [
         {
@@ -1116,7 +1659,7 @@
           },
           "expr": "sum(k6_vus{testid=\"neurahack\"})",
           "legendFormat": "",
-          "refId": "Y"
+          "refId": "J"
         }
       ],
       "fieldConfig": {
@@ -1154,7 +1697,7 @@
     {
       "type": "stat",
       "title": "k6 requests / s",
-      "id": 21,
+      "id": 31,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1164,7 +1707,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 40
+        "y": 65
       },
       "targets": [
         {
@@ -1174,7 +1717,7 @@
           },
           "expr": "sum(rate(k6_http_reqs_total{testid=\"neurahack\"}[30s]))",
           "legendFormat": "",
-          "refId": "Z"
+          "refId": "K"
         }
       ],
       "fieldConfig": {
@@ -1212,7 +1755,7 @@
     {
       "type": "stat",
       "title": "k6 failed requests",
-      "id": 22,
+      "id": 32,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1222,7 +1765,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 40
+        "y": 65
       },
       "targets": [
         {
@@ -1232,7 +1775,7 @@
           },
           "expr": "avg(k6_http_req_failed_rate{testid=\"neurahack\"}) * 100",
           "legendFormat": "",
-          "refId": "A"
+          "refId": "L"
         }
       ],
       "fieldConfig": {
@@ -1278,7 +1821,7 @@
     {
       "type": "stat",
       "title": "k6 p95 latency",
-      "id": 23,
+      "id": 33,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1288,7 +1831,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 40
+        "y": 65
       },
       "targets": [
         {
@@ -1298,7 +1841,7 @@
           },
           "expr": "max(k6_http_req_duration_p95{testid=\"neurahack\"})",
           "legendFormat": "",
-          "refId": "B"
+          "refId": "M"
         }
       ],
       "fieldConfig": {
@@ -1343,7 +1886,7 @@
     {
       "type": "stat",
       "title": "k6 checks passed",
-      "id": 24,
+      "id": 34,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1353,7 +1896,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 40
+        "y": 65
       },
       "targets": [
         {
@@ -1363,7 +1906,7 @@
           },
           "expr": "avg(k6_checks_rate{testid=\"neurahack\"}) * 100",
           "legendFormat": "",
-          "refId": "C"
+          "refId": "N"
         }
       ],
       "fieldConfig": {
@@ -1409,7 +1952,7 @@
     {
       "type": "stat",
       "title": "k6 iterations",
-      "id": 25,
+      "id": 35,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1419,7 +1962,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 40
+        "y": 65
       },
       "targets": [
         {
@@ -1429,7 +1972,7 @@
           },
           "expr": "sum(k6_iterations_total{testid=\"neurahack\"})",
           "legendFormat": "",
-          "refId": "D"
+          "refId": "O"
         }
       ],
       "fieldConfig": {
@@ -1467,7 +2010,7 @@
     {
       "type": "timeseries",
       "title": "Virtual users vs requests / s",
-      "id": 26,
+      "id": 36,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1477,7 +2020,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 44
+        "y": 69
       },
       "targets": [
         {
@@ -1487,7 +2030,7 @@
           },
           "expr": "sum(k6_vus{testid=\"neurahack\"})",
           "legendFormat": "virtual users",
-          "refId": "E"
+          "refId": "P"
         },
         {
           "datasource": {
@@ -1496,7 +2039,7 @@
           },
           "expr": "sum(rate(k6_http_reqs_total{testid=\"neurahack\"}[30s]))",
           "legendFormat": "requests / s",
-          "refId": "F"
+          "refId": "Q"
         }
       ],
       "fieldConfig": {
@@ -1536,7 +2079,7 @@
     {
       "type": "timeseries",
       "title": "k6 latency (as seen by users)",
-      "id": 27,
+      "id": 37,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1546,7 +2089,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 44
+        "y": 69
       },
       "targets": [
         {
@@ -1556,7 +2099,7 @@
           },
           "expr": "max(k6_http_req_duration_p99{testid=\"neurahack\"})",
           "legendFormat": "p99",
-          "refId": "G"
+          "refId": "R"
         },
         {
           "datasource": {
@@ -1565,7 +2108,7 @@
           },
           "expr": "max(k6_http_req_duration_p95{testid=\"neurahack\"})",
           "legendFormat": "p95",
-          "refId": "H"
+          "refId": "S"
         },
         {
           "datasource": {
@@ -1574,7 +2117,7 @@
           },
           "expr": "max(k6_http_req_duration_med{testid=\"neurahack\"})",
           "legendFormat": "median",
-          "refId": "I"
+          "refId": "T"
         }
       ],
       "fieldConfig": {
@@ -1614,7 +2157,7 @@
     {
       "type": "timeseries",
       "title": "k6 latency p95 by endpoint",
-      "id": 28,
+      "id": 38,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1624,7 +2167,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 52
+        "y": 77
       },
       "targets": [
         {
@@ -1634,7 +2177,7 @@
           },
           "expr": "max by (name) (k6_http_req_duration_p95{testid=\"neurahack\"})",
           "legendFormat": "{{name}}",
-          "refId": "J"
+          "refId": "U"
         }
       ],
       "fieldConfig": {
@@ -1674,7 +2217,7 @@
     {
       "type": "timeseries",
       "title": "k6 failure rate %",
-      "id": 29,
+      "id": 39,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1684,7 +2227,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 52
+        "y": 77
       },
       "targets": [
         {
@@ -1694,7 +2237,7 @@
           },
           "expr": "avg(k6_http_req_failed_rate{testid=\"neurahack\"}) * 100",
           "legendFormat": "failed requests",
-          "refId": "K"
+          "refId": "V"
         },
         {
           "datasource": {
@@ -1703,7 +2246,7 @@
           },
           "expr": "(1 - avg(k6_checks_rate{testid=\"neurahack\"})) * 100",
           "legendFormat": "failed checks",
-          "refId": "L"
+          "refId": "W"
         }
       ],
       "fieldConfig": {
@@ -1743,20 +2286,20 @@
     {
       "type": "row",
       "title": "Backend errors (logs)",
-      "id": 30,
+      "id": 40,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 60
+        "y": 85
       },
       "panels": []
     },
     {
       "type": "logs",
       "title": "Backend warnings and errors",
-      "id": 31,
+      "id": 41,
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -1765,7 +2308,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 86
       },
       "targets": [
         {

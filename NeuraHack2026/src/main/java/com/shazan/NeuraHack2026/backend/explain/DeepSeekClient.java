@@ -40,6 +40,10 @@ public class DeepSeekClient {
         return model != null;
     }
 
+    public long timeoutMs() {
+        return cfg.getTimeoutMs();
+    }
+
     public String model() {
         return cfg.getModel();
     }
@@ -49,8 +53,13 @@ public class DeepSeekClient {
         if (model == null) {
             throw new IllegalStateException("DEEPSEEK_API_KEY not set");
         }
-        return CompletableFuture.supplyAsync(() -> model.call(new Prompt(List.of(new SystemMessage(system),
-                        new UserMessage(user)))).getResult().getOutput().getText())
-                .get(cfg.getTimeoutMs(), TimeUnit.MILLISECONDS);
+        CompletableFuture<String> call = CompletableFuture.supplyAsync(() -> model.call(new Prompt(List.of(
+                new SystemMessage(system), new UserMessage(user)))).getResult().getOutput().getText());
+        try {
+            return call.get(cfg.getTimeoutMs(), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            call.cancel(true); // do not keep a slow request running in the background
+            throw e;
+        }
     }
 }

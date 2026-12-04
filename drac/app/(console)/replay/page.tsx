@@ -4,14 +4,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress } from "@mui/material";
-import { ArrowRight, Play, RotateCcw } from "lucide-react";
-import { fetchCase, fetchCases, fetchDmaDetail, fetchPriorities, fetchScenarios, replayScenario, resetBaseline, type ReplayScenario } from "@/lib/api";
+import { ArrowRight, Play, RotateCcw, Trash2, Upload } from "lucide-react";
+import { deleteScenario, fetchCase, fetchCases, fetchDmaDetail, fetchPriorities, fetchScenarios, replayScenario, resetBaseline, uploadScenario, type ReplayScenario } from "@/lib/api";
 import { actionLabel, assessmentDataLabel, confidence, feedLabel, humanize, number } from "@/lib/operations";
 import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
 import { formatRiskType } from "@/lib/wording";
 import { queryKeys } from "@/lib/queries";
-import type { CaseRecord, DmaAssessment, DmaDetailResponse } from "@/lib/types";
-import { EvidenceRows } from "@/components/dma/ModelEvidence";
+import type { DmaAssessment, DmaDetailResponse } from "@/lib/types";
+import { ActivityFeed } from "@/components/ActivityFeed";
+import { fetchLatestEventSeq } from "@/lib/events";
 
 async function capture(scenario: ReplayScenario) {
   const [queue, details, cases] = await Promise.all([
@@ -28,7 +29,6 @@ function comparison(row?: DmaAssessment | null, detail?: DmaDetailResponse | nul
     ["Temporal model", number(row?.scores.water_anomaly)],
     ["Hydraulic model", number(row?.scores.hydraulic)],
     ["Citizen NLP", number(row?.scores.complaint)],
-    ["Investigation risk", number(row?.scores.fused_risk)],
     ["Evidence confidence", confidence(row?.confidence)],
     ["Priority score", number(row?.priority_score)],
     ["Rank", number(row?.rank)],
@@ -53,10 +53,23 @@ export default function ReplayPage() {
   const [fresh, setFresh] = useState(true);
   const [stage, setStage] = useState("");
   const [receipt, setReceipt] = useState<Awaited<ReturnType<typeof resetBaseline>>>();
-  const reset = useMutation({ mutationFn: resetBaseline, onSuccess: data => { setReceipt(data); run.reset(); void client.invalidateQueries(); } });
+  const [logSince, setLogSince] = useState<number>();
+  const [upFiles, setUpFiles] = useState<File[]>([]);
+  const [upTitle, setUpTitle] = useState("");
+  const [upInputKey, setUpInputKey] = useState(0);
+  const upload = useMutation({
+    mutationFn: async () => { setLogSince(await fetchLatestEventSeq()); return uploadScenario(upFiles, upTitle); },
+    onSuccess: created => { setUpFiles([]); setUpTitle(""); setUpInputKey(k => k + 1); setScenarioId(created.id); void client.invalidateQueries({ queryKey: queryKeys.scenarios }); },
+  });
+  const remove = useMutation({
+    mutationFn: deleteScenario,
+    onSuccess: () => { setScenarioId(undefined); void client.invalidateQueries({ queryKey: queryKeys.scenarios }); },
+  });
+  const reset = useMutation({ mutationFn: async () => { setLogSince(await fetchLatestEventSeq()); return resetBaseline(); }, onSuccess: data => { setReceipt(data); run.reset(); void client.invalidateQueries(); } });
   const run = useMutation({
     mutationFn: async (selected: ReplayScenario) => {
       setReceipt(undefined);
+      setLogSince(await fetchLatestEventSeq());
       if (fresh) { setStage("Resetting the organizer baseline…"); await resetBaseline(); }
       setStage("Reading the before snapshot…");
       const before = await capture(selected);
@@ -79,15 +92,33 @@ export default function ReplayPage() {
       <section className="ops-panel"><div className="ops-section-head"><h2>Organizer scenarios</h2></div><div className="scenario-options" role="group" aria-label="Organizer scenarios">
         {scenariosQ.isPending && <p className="ops-empty">Loading available scenarios…</p>}
         {scenariosQ.isError && <p className="console-notice notice-error" role="alert">Couldn&apos;t load scenarios: {scenariosQ.error.message}</p>}
-        {scenariosQ.data?.map(option => <button type="button" disabled={busy} key={option.id} aria-pressed={option.id === scenario?.id} onClick={() => setScenarioId(option.id)}><b>{option.id}</b><span>{option.title}</span></button>)}
-      </div></section>
+        {scenariosQ.data?.map(option => <button type="button" disabled={busy} key={option.id} aria-pressed={option.id === scenario?.id} onClick={() => setScenarioId(option.id)} aria-label={`Scenario ${option.id}: ${option.title}`}><b>{option.id}</b><span>{option.title}{option.custom && <small className="scenario-custom-tag">uploaded</small>}</span></button>)}
+      </div>
+      <form className="scenario-upload" onSubmit={event => { event.preventDefault(); if (upFiles.length) upload.mutate(); }}>
+        <h3><Upload size={14} aria-hidden="true" /> Upload your own scenario</h3>
+        <p>Same formats as Data_Pack/scenarios: e.g. <code>dma_metrics_overlay.csv</code>, <code>citizen_reports_burst.csv</code>, <code>pressure_feed_status.json</code>, <code>work_order_update.json</code>. Pick several files for one bundle.</p>
+        <input key={upInputKey} className="field-control" type="file" accept=".csv,.json,.geojson" multiple aria-label="Scenario files" disabled={busy || upload.isPending} onChange={event => setUpFiles(Array.from(event.target.files ?? []))} />
+        <input className="field-control" type="text" placeholder="Name (optional), e.g. Night burst in Gulshan" value={upTitle} maxLength={80} disabled={busy || upload.isPending} onChange={event => setUpTitle(event.target.value)} aria-label="Scenario name" />
+        <button type="submit" className="ops-primary" disabled={!upFiles.length || busy || upload.isPending}><Upload size={14} />{upload.isPending ? "Uploading…" : `Upload ${upFiles.length || ""} file${upFiles.length === 1 ? "" : "s"} as a scenario`}</button>
+        {upload.isError && <p className="console-notice notice-error" role="alert">{upload.error.message}</p>}
+        {upload.isSuccess && <p className="muted-copy" role="status">Saved as scenario {upload.data.id}. Press Replay {upload.data.id} to run it.</p>}
+      </form></section>
       {scenario && <section className="ops-panel"><div className="ops-section-head"><h2>{scenario.id} · {scenario.title}</h2></div><div className="model-content"><p>{scenario.description}</p>
         <p><strong>Affected districts</strong> · {scenario.affected_dma_ids.join(", ") || "Not specified"}</p>
+        {!!scenario.files?.length && <p><strong>Files</strong> · {scenario.files.join(", ")}</p>}
         <label className="replay-checkbox"><input type="checkbox" checked={fresh} disabled={busy} onChange={event => setFresh(event.target.checked)} />Reset to the organizer baseline before running</label>
-        <div><button className="ops-primary" type="button" onClick={() => fresh ? setConfirm("run") : run.mutate(scenario)} disabled={busy}><Play size={14} />Replay {scenario.id}</button></div>
+        <div className="flex flex-wrap gap-2"><button className="ops-primary" type="button" onClick={() => fresh ? setConfirm("run") : run.mutate(scenario)} disabled={busy}><Play size={14} />Replay {scenario.id}</button>{scenario.custom && <button className="ops-outline" type="button" disabled={busy || remove.isPending} onClick={() => remove.mutate(scenario.id)}><Trash2 size={14} />Delete uploaded scenario</button>}</div>
+        {remove.isError && <p className="console-notice notice-error" role="alert">{remove.error.message}</p>}
       </div></section>}
     </div>
     {busy && <section className="ops-panel" role="status"><LinearProgress /><p className="ops-empty">{stage || "Resetting the organizer baseline…"}</p></section>}
+    <ActivityFeed
+      key={logSince ?? "latest"}
+      since={logSince}
+      active={busy}
+      title={logSince == null ? "Live activity log" : busy ? "Replay log (live)" : "Replay log"}
+      note={logSince == null ? "Latest backend events. Start a replay to follow it step by step." : "Everything the backend did for this action: files read, rows accepted or rejected, the ranking run and each fusion decision."}
+    />
     {(run.error || reset.error) && <p className="console-notice notice-error" role="alert">{(run.error ?? reset.error)?.message}</p>}
     {receipt && <p className="console-notice" role="status">Baseline restored. {receipt.run_id ? formatDhakaDateTime(receipt.clock) : "Intelligence is unavailable."}</p>}
     {report && <>
@@ -108,16 +139,18 @@ export default function ReplayPage() {
         const afterDetail = report.after.details[index];
         const after = comparison(right, afterDetail);
         const reports = afterDetail?.citizen_reports;
-        const relevantHypotheses = [right?.data_freshness.prediction?.primary_pattern, ...(right?.data_freshness.prediction?.alternative_hypotheses ?? [])].filter((item): item is string => Boolean(item));
         return <section className="ops-panel" key={id}>
           <div className="ops-section-head"><h2>{right?.dma_name ?? afterDetail?.dma_name ?? id}</h2><Link href={`/dma/${id}`} className="ops-text-link">District evidence <ArrowRight size={14} /></Link></div>
           <div className="replay-comparison">
             <div className="ops-table-scroll" role="region" aria-label={`Before and after ${id}`} tabIndex={0}><table className="ops-table"><thead><tr><th scope="col">Indicator</th><th scope="col" title={formatUtcTooltip(report.before.queue?.as_of)}>Before · {formatDhakaDateTime(report.before.queue?.as_of)}</th><th scope="col" title={formatUtcTooltip(report.after.queue?.as_of)}>After · {formatDhakaDateTime(report.after.queue?.as_of)}</th></tr></thead><tbody>{before.map(([key,value],i) => <tr key={key}><th scope="row">{key}</th><td>{value}</td><td className={value !== after[i][1] ? "replay-changed" : undefined}>{after[i][1]}</td></tr>)}</tbody></table></div>
-            <div className="model-content"><h3>Evidence behind the result</h3>
-              {right?.data_freshness.prediction?.review_reasons.length ? <p>{right.data_freshness.prediction.review_reasons.map(humanize).join(" · ")}</p> : <p>No new decision rationale returned.</p>}
-              {!!relevantHypotheses.length && <p><strong>Hypotheses</strong> · {relevantHypotheses.map(formatRiskType).join(" · ")}</p>}
-              <EvidenceRows rows={right?.data_freshness.prediction?.supporting_evidence} empty="No supporting evidence returned." />
-              <h3>Conflicting evidence</h3><EvidenceRows rows={right?.data_freshness.prediction?.conflicting_evidence} empty="No conflicting evidence returned." />
+            <div className="model-content"><h3>Why the engine decided this</h3>
+              {right?.confidence_reasons.length ? <ol className="limitations">{right.confidence_reasons.map(reason => <li key={reason}>{reason}</li>)}</ol> : <p className="muted-copy">No fusion rationale returned.</p>}
+              {right?.review_required && <p className="console-notice" role="status">Needs human review before any crew is sent.</p>}
+              <h3>Evidence</h3>
+              {right?.evidence.length ? <ul className="limitations">{right.evidence.map((item, i) => <li key={`${item.code}-${i}`}>{item.text}{item.source_ids.length ? <small className="muted-copy"> [{item.source_ids.join(", ")}]</small> : null}</li>)}</ul> : <p className="muted-copy">No evidence returned.</p>}
+              <h3>Alternatives considered</h3>
+              {right?.alternatives_considered.length ? <ul className="limitations">{right.alternatives_considered.map(alt => <li key={alt.type}><strong>{humanize(alt.type)}</strong>: {alt.supported ? `supported, ${alt.supported}` : `ruled out, ${alt.ruled_out}`}</li>)}</ul> : <p className="muted-copy">No alternatives returned.</p>}
+              {!!right?.caveats.length && <><h3>Caveats</h3><ul className="limitations">{right.caveats.map(c => <li key={c}>{c}</li>)}</ul></>}
               {report.selected.id === "B" && <><h3>Complaint relationships</h3><p>{right?.roles.reports.total_reports ?? "—"} raw scoped · {reports?.filter(item => item.duplicate_method === "explicit").length ?? "—"} explicit links · {reports?.filter(item => item.tentative_duplicate_parent).length ?? "—"} tentative matches · {right?.roles.reports.distinct_themes ?? "—"} distinct relevant</p></>}
               {report.workCase && <><h3>Work-order audit</h3><p>{report.workCase.wo_id} · {humanize(report.workCase.status)} · {humanize(report.workCase.owner)}</p><ul className="limitations">{report.workCase.audit.map(item => <li key={item.id}>{formatDhakaDateTime(item.timestamp)} · {humanize(item.action)} · {item.note}</li>)}</ul><Link className="ops-text-link justify-self-start" href={`/cases/${report.workCase.case_id}`}>Open the investigation audit <ArrowRight size={14} /></Link></>}
             </div>
