@@ -16,14 +16,14 @@ import java.util.Locale;
 public class ScenarioReplayer {
 
     public enum Scenario {
-        A("scenarios/scenario_a_billing_spike", "Billing spike (JTR-002)", "2025-12-02T06:00:00Z",
+        A("scenarios/scenario_a_billing_spike", "Billing spike (JTR-002)", "2025-12-02T00:00:00Z",
                 List.<String[]>of(new String[]{"dma_metrics_overlay.csv", FileIngestor.DMA_METRICS})),
         B("scenarios/scenario_b_report_flood", "Report flood (DHN-003)", "2025-12-01T18:00:00Z",
                 List.of(new String[]{"citizen_reports_burst.csv", FileIngestor.CITIZEN_REPORTS},
                         new String[]{"dma_metrics_overlay.csv", FileIngestor.DMA_METRICS})),
         C("scenarios/scenario_c_stale_pressure", "Stale / offline pressure feeds", "2025-12-01T18:00:00Z",
                 List.<String[]>of(new String[]{"pressure_feed_status.json", FileIngestor.FEED_STATUS})),
-        D("scenarios/scenario_d_combined_stress", "Leak plus heat demand (MDP-007)", "2025-12-03T06:00:00Z",
+        D("scenarios/scenario_d_combined_stress", "Leak plus heat demand (MDP-007)", "2025-12-03T00:00:00Z",
                 List.<String[]>of(new String[]{"dma_metrics_overlay.csv", FileIngestor.DMA_METRICS})),
         // BACKEND.md suggests 21:00Z on 1 Dec. The normalised metric row is stamped 2 Dec 00:00Z, so the
         // default is the first moment both the closure (20:15Z) and that row are visible. Override with ?now=.
@@ -64,7 +64,7 @@ public class ScenarioReplayer {
         Path dir = dataPackDir.resolve(sc.folder);
         List<FileResult> out = new ArrayList<>();
         for (String[] f : sc.files) {
-            out.add(ingestor.ingest(f[0], f[1], DataPackLoader.read(dir.resolve(f[0])), sc.source(), store));
+            out.add(ingestor.ingest(f[0], f[1], DataPackLoader.read(dir.resolve(f[0])), sc.source(), store, sc.defaultNow));
         }
         return out;
     }

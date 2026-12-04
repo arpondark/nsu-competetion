@@ -41,7 +41,7 @@ export function ConfidenceMeter({
   feedState,
   reasons,
 }: {
-  confidence: number;
+  confidence: number | null;
   level: ConfidenceLevel;
   feedState: FeedState;
   reasons?: string[];
@@ -49,8 +49,15 @@ export function ConfidenceMeter({
   // Never show high-confidence styling on stale, offline or missing sensor data.
   const tone =
     feedState !== "live" ? "progress-warning" : level === "high" ? "progress-success" : level === "medium" ? "progress-info" : "progress-error";
-  const pct = Math.max(0, Math.min(100, Math.round(confidence * 100)));
   const label = CONFIDENCE_LEVEL_LABELS[level];
+  if (confidence == null) {
+    return (
+      <InfoTooltip content={reasons?.length ? reasons.join(" · ") : label}>
+        <span tabIndex={0} className={level === "unavailable" ? "text-secondary" : "font-bold text-warning"}>{label}</span>
+      </InfoTooltip>
+    );
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(confidence * 100)));
 
   return (
     <InfoTooltip content={reasons?.length ? reasons.join(" · ") : `${label} (${pct}%)`}>

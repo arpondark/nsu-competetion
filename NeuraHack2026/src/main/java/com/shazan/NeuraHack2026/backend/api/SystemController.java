@@ -4,7 +4,6 @@ import com.shazan.NeuraHack2026.backend.explain.ExplanationService;
 import com.shazan.NeuraHack2026.backend.intel.IntelligenceService;
 import com.shazan.NeuraHack2026.backend.persistence.RankingRepository;
 import com.shazan.NeuraHack2026.backend.store.DataStore;
-import com.shazan.NeuraHack2026.intelligence.IntelligenceProperties;
 import com.shazan.NeuraHack2026.intelligence.clock.SimulatedClock;
 import com.shazan.NeuraHack2026.intelligence.history.HistoryGenerator;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.RoleToggles;
@@ -25,17 +24,15 @@ public class SystemController {
     private final RoleToggles toggles;
     private final ExplanationService explanations;
     private final RankingRepository rankings;
-    private final IntelligenceProperties props;
 
     public SystemController(SimulatedClock clock, DataStore store, IntelligenceService intel, RoleToggles toggles,
-                            ExplanationService explanations, RankingRepository rankings, IntelligenceProperties props) {
+                            ExplanationService explanations, RankingRepository rankings) {
         this.clock = clock;
         this.store = store;
         this.intel = intel;
         this.toggles = toggles;
         this.explanations = explanations;
         this.rankings = rankings;
-        this.props = props;
     }
 
     @GetMapping("/status")
@@ -52,7 +49,8 @@ public class SystemController {
                 "last_status_counts", counts.getOrDefault(role, Map.of()))));
         out.put("roles", roles);
         out.put("fallback_used", intel.latest().map(IntelligenceService.LatestRanking::fallbackUsed).orElse(false));
-        out.put("policy_version", props.getPolicyVersion());
+        out.put("policy_version", intel.latest().map(l -> l.run().policyVersion()).orElse(null));
+        out.putAll(intel.assessmentMetadata(intel.latest().orElse(null)));
         out.put("last_run", intel.health());
         out.put("llm", explanations.status());
         out.put("data_counts", store.counts());

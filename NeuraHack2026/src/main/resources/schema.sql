@@ -88,6 +88,18 @@ create table if not exists ranking_item (
   primary key (run_id, dma_id)
 );
 
+alter table ranking_item alter column confidence drop not null;
+alter table feed_status add column if not exists effective_at timestamptz;
+
+create sequence if not exists python_checkpoint_revision;
+create table if not exists python_checkpoint (
+  timeline_id uuid not null,
+  replay_at timestamptz not null,
+  revision bigint not null,
+  assessments jsonb not null,
+  primary key (timeline_id, replay_at)
+);
+
 create table if not exists cases (
   case_id text primary key,
   dma_id text not null references dma, wo_id text references work_orders,

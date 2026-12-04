@@ -176,6 +176,8 @@ public class CaseService {
 
         if (c.woId() != null && t.workOrderStatus() != null) {
             syncWorkOrder(c.woId(), t.workOrderStatus(), closedAt, resolution, actor, c.caseId(), now);
+        }
+        if (t.workOrderStatus() != null || "assign".equals(action) || "close".equals(action) && crewId != null) {
             events.publishEvent(new DataChangedEvent("case_transition"));
         }
         return updated;
@@ -199,7 +201,7 @@ public class CaseService {
     /** A replayed / uploaded work-order update (Scenario E): audit it and close the linked case as `system`. */
     @Transactional
     public void onWorkOrderChange(WorkOrderChange ch) {
-        Instant now = clock.now();
+        Instant now = ch.closedAt() != null ? ch.closedAt() : clock.now();
         Optional<CaseRecord> open = repo.openCaseForWorkOrder(ch.woId());
         String caseId = open.map(CaseRecord::caseId).orElse(null);
         repo.audit(caseId, ch.woId(), Roles.SYSTEM, "work_order_update", ch.fromStatus(), ch.toStatus(),

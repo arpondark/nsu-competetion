@@ -4,6 +4,7 @@ import com.shazan.NeuraHack2026.backend.common.ApiException;
 import com.shazan.NeuraHack2026.backend.intel.IntelligenceService;
 import com.shazan.NeuraHack2026.intelligence.clock.SimulatedClock;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.RoleToggles;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -37,8 +38,10 @@ public class AdminController {
         if (req == null || req.now() == null) {
             throw ApiException.badRequest("body must be {\"now\": \"2025-12-01T18:00:00Z\"}");
         }
-        clock.set(Instant.parse(req.now()));
-        return Map.of("now", clock.now(), "run_id", intel.run("clock").run().runId());
+        synchronized (intel.runLock()) {
+            clock.set(Instant.parse(req.now()));
+            return Map.of("now", clock.now(), "run_id", runCurrent("clock"));
+        }
     }
 
     @PostMapping("/roles/{role}/{state}")
@@ -48,13 +51,27 @@ public class AdminController {
             case "disable" -> false;
             default -> throw ApiException.badRequest("use /enable or /disable");
         };
-        toggles.set(role, on);
-        return Map.of("roles", toggles.snapshot(), "run_id", intel.run("role_toggle").run().runId());
+        synchronized (intel.runLock()) {
+            toggles.set(role, on);
+            return Map.of("roles", toggles.snapshot(), "run_id", runCurrent("role_toggle"));
+        }
     }
 
     @PostMapping("/intelligence/run")
     public Map<String, Object> run() {
-        return Map.of("run_id", intel.run("manual").run().runId());
+        return Map.of("run_id", runCurrent("manual"));
+    }
+
+    private String runCurrent(String trigger) {
+        synchronized (intel.runLock()) {
+            intel.run(trigger);
+            String runId = intel.currentRunId();
+            if (runId == null) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "ASSESSMENT_UNAVAILABLE", "a current intelligence run could not be completed");
+            }
+            return runId;
+        }
     }
 
     @PostMapping("/fusion/fail-next")

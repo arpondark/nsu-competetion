@@ -99,7 +99,7 @@ export default function CaseDetailPage() {
         <div className="border-t border-base-300 px-4 py-2.5">
           <span className="text-[13px] text-secondary">Recommended action: </span>
           <span className="mr-3 font-bold">{a.recommended_action}</span>
-          <CrewSuggestion suggestion={a.crew_suggestion} />
+          <CrewSuggestion suggestion={a.crew_suggestion} assessment={a} />
         </div>
       </Panel>
 

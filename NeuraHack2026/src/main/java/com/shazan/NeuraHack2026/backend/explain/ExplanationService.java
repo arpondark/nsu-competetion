@@ -41,6 +41,10 @@ public class ExplanationService {
             throw ApiException.badRequest("lang must be en or bn");
         }
         IntelligenceService.LatestRanking latest = intel.requireLatest();
+        if (!intel.lastRunOk()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "ASSESSMENT_UNAVAILABLE",
+                    "a current assessment is required for an explanation");
+        }
         DmaAssessment a = latest.run().forDma(dmaId).orElseThrow(() -> ApiException.notFound("assessment for DMA", dmaId));
         String key = latest.run().runId() + "|" + dmaId + "|" + l;
         return cache.computeIfAbsent(key, k -> build(a, l));

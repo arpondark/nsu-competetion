@@ -9,7 +9,9 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import type { DmaAssessment, EvidenceEntry } from "@/lib/types";
 import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
-import { FACTORS } from "@/components/queue/FactorBreakdown";
+import { rankingFactors } from "@/components/queue/FactorBreakdown";
+import { keyedItems } from "@/lib/listKeys";
+import { formatScore, keyedEvidence } from "@/lib/assessment";
 import { Empty, Section } from "@/components/ui/primitives";
 
 export function EvidenceList({ evidence }: { evidence: EvidenceEntry[] }) {
@@ -29,8 +31,8 @@ export function EvidenceList({ evidence }: { evidence: EvidenceEntry[] }) {
               </TableRow>
             </TableHead>
             <TableBody>
-              {evidence.map((e, i) => (
-                <TableRow key={`${e.code}-${i}`}>
+              {keyedEvidence(evidence).map(({ item: e, key }) => (
+                <TableRow key={key}>
                   <TableCell>
                     {e.text}
                     {e.observed_at && (
@@ -60,20 +62,24 @@ export function EvidenceList({ evidence }: { evidence: EvidenceEntry[] }) {
 }
 
 export function ScoreBreakdown({ a }: { a: DmaAssessment }) {
+  const factors = rankingFactors(a);
   return (
-    <Section title="Ranking factors" actions={<span className="font-bold">Priority {Math.round(a.priority_score)} / 100</span>}>
+    <Section title="Ranking factors" actions={<span className="font-bold">Priority {formatScore(a.priority_score)}</span>}>
       <div className="space-y-2 px-4 py-3">
-        {FACTORS.map((f) => {
-          const v = a.scores[f.key];
+        {factors.map((f) => {
+          const v = f.score;
           return (
-            <div key={f.key} className="grid grid-cols-[130px_1fr_64px] items-center gap-2 text-[13.5px]">
+            <div key={f.key} className="grid grid-cols-[130px_1fr_105px] items-center gap-2 text-[13.5px]">
               <span>
                 {f.label} <span className="text-secondary">{f.weight}%</span>
               </span>
               <div className="h-2 rounded-sm bg-base-200">
                 {v != null && <div className="h-2 rounded-sm" style={{ width: `${Math.min(100, v)}%`, background: f.color }} />}
               </div>
-              <span className="text-right font-bold">{v == null ? "no data" : Math.round(v)}</span>
+              <div className="text-right">
+                <span className="font-bold">Score {formatScore(v)}</span>
+                {a.python_assessment && <div className="text-secondary">Contribution {formatScore(f.contribution)}</div>}
+              </div>
             </div>
           );
         })}
@@ -87,8 +93,8 @@ function Bullets({ title, items, empty }: { title: string; items: string[]; empt
     <Section title={title}>
       {items.length ? (
         <ul className="list-disc space-y-1 py-3 pl-9 pr-4 text-[14px]">
-          {items.map((x) => (
-            <li key={x}>{x}</li>
+          {keyedItems(items, (line) => line).map(({ item, key }) => (
+            <li key={key}>{item}</li>
           ))}
         </ul>
       ) : (

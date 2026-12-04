@@ -12,7 +12,8 @@ import { formatDhakaDateTime } from "@/lib/time";
 import { formatWorkOrderCategory } from "@/lib/wording";
 import { ConfidenceMeter, FreshnessBadge, ReviewRequiredTag, RiskTypeBadge } from "@/components/queue/QueueBadges";
 import { SignalPanel } from "@/components/case/SignalPanel";
-import { EvidenceList } from "@/components/case/CaseEvidenceAndPanels";
+import { formatScore } from "@/lib/assessment";
+import { EvidenceList, ScoreBreakdown } from "@/components/case/CaseEvidenceAndPanels";
 import { LossChart, NightFlowChart } from "@/components/dma/DmaCharts";
 import { Empty, PageHead, Panel, Section, SkeletonRows } from "@/components/ui/primitives";
 
@@ -42,10 +43,11 @@ export default function DmaDetailPage() {
         }
       />
       {q.isError && <Alert severity="error">Stale view: the last refresh failed.</Alert>}
+      {a.historical && <Alert severity="warning">Current assessment unavailable. Showing historical evidence.</Alert>}
 
       <Panel className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-        <span className="font-bold">{a.pending ? "Not ranked yet" : `Rank ${a.rank} · priority ${Math.round(a.priority_score)}`}</span>
-        <RiskTypeBadge riskType={a.risk_type} />
+        <span className="font-bold">{a.pending ? "Assessment unavailable" : `${a.historical ? "Historical rank" : "Rank"} ${a.rank} · priority ${formatScore(a.priority_score)}`}</span>
+        {!a.pending && <RiskTypeBadge riskType={a.risk_type} />}
         <ReviewRequiredTag required={a.review_required} reasons={a.caveats} />
         <ConfidenceMeter confidence={a.confidence} level={a.confidence_level} feedState={a.data_freshness.pressure_feed} reasons={a.confidence_reasons} />
         <FreshnessBadge feedState={a.data_freshness.pressure_feed} lastLiveAt={a.data_freshness.pressure_last_live_at} />
@@ -63,6 +65,7 @@ export default function DmaDetailPage() {
         </Section>
       </div>
 
+      {!a.pending && <ScoreBreakdown a={a} />}
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Section title="Citizen report themes" note="Duplicates and reposts are collapsed before counting.">
           {d.report_themes.length === 0 ? <Empty>No citizen reports for this area.</Empty> : (

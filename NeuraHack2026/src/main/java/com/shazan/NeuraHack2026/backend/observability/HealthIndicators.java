@@ -1,6 +1,8 @@
 package com.shazan.NeuraHack2026.backend.observability;
 
 import com.shazan.NeuraHack2026.backend.intel.IntelligenceService;
+import com.shazan.NeuraHack2026.backend.intel.PythonIntelligenceClient;
+import org.springframework.beans.factory.annotation.Value;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.RoleToggles;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
@@ -13,6 +15,15 @@ import java.util.TreeMap;
 /** Custom /actuator/health parts: "intelligence" (last run) and "roles" (disabled / failing roles). */
 @Configuration
 public class HealthIndicators {
+
+    @Bean
+    public HealthIndicator pythonHealthIndicator(PythonIntelligenceClient python,
+                                                   @Value("${app.intelligence-provider}") String provider) {
+        return () -> {
+            if ("legacy".equals(provider)) return Health.up().withDetail("provider", "legacy").build();
+            return (python.isHealthy() ? Health.up() : Health.down()).build();
+        };
+    }
 
     @Bean
     public HealthIndicator intelligenceHealthIndicator(IntelligenceService intel) {

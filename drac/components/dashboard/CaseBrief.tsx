@@ -9,7 +9,8 @@ import Button from "@mui/material/Button";
 import type { CaseRecord, DmaAssessment } from "@/lib/types";
 import { createCase } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
-import { impactLines, patternSignals, signalEvidence } from "@/lib/assessment";
+import { impactLines, keyedEvidence, patternSignals, signalEvidence } from "@/lib/assessment";
+import { keyedItems } from "@/lib/listKeys";
 import { formatDhakaDateTime } from "@/lib/time";
 import { CASE_STATUS_LABELS } from "@/lib/wording";
 import { useOperatorRole } from "@/components/Providers";
@@ -51,10 +52,12 @@ export function CaseBrief({ a, record }: { a: DmaAssessment; record?: CaseRecord
     },
   });
 
+  const evidence = keyedEvidence(signalEvidence(a));
+
   return (
     <Section
       title={`Priority case · ${a.dma_id} · rank ${a.rank}`}
-      note={a.dma_name}
+      note={a.historical ? `${a.dma_name ?? a.dma_id} · Historical ranking` : a.dma_name}
       actions={<ReviewRequiredTag required={a.review_required} reasons={a.caveats} />}
     >
       <dl>
@@ -65,33 +68,36 @@ export function CaseBrief({ a, record }: { a: DmaAssessment; record?: CaseRecord
           {patternSignals(a)}
         </Row>
         <Row label="Evidence">
-          <ul className="space-y-1">
-            {signalEvidence(a).map((e) => (
-              <li key={e.code + e.text}>
-                {e.text}
-                {e.source_ids.length > 0 && (
-                  <span className="ml-1 text-[11.5px] text-secondary">[{e.source_ids.join(", ")}]</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <details>
+            <summary className="cursor-pointer">{evidence.length} source observations</summary>
+            <ul className="space-y-1">
+              {evidence.map(({ item: e, key }) => (
+                <li key={key}>
+                  {e.text}
+                  {e.source_ids.length > 0 && (
+                    <span className="ml-1 text-[11.5px] text-secondary">[{e.source_ids.join(", ")}]</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
         </Row>
         <Row label="Impact">
           <ul>
-            {impactLines(a).map((x) => (
-              <li key={x}>{x}</li>
+            {keyedItems(impactLines(a), (line) => line).map(({ item, key }) => (
+              <li key={key}>{item}</li>
             ))}
           </ul>
         </Row>
         <Row label="Next step">
           <div className="font-bold">{a.recommended_action}</div>
-          <CrewSuggestion suggestion={a.crew_suggestion} />
+          <CrewSuggestion suggestion={a.crew_suggestion} assessment={a} />
         </Row>
         <Row label="Caveat">
           {a.caveats.length ? (
             <ul className="space-y-1 text-warning">
-              {a.caveats.map((c) => (
-                <li key={c}>{c}</li>
+              {keyedItems(a.caveats, (line) => line).map(({ item, key }) => (
+                <li key={key}>{item}</li>
               ))}
             </ul>
           ) : (
@@ -114,7 +120,7 @@ export function CaseBrief({ a, record }: { a: DmaAssessment; record?: CaseRecord
       </dl>
 
       <div className="flex flex-wrap gap-2 border-b border-base-300 px-4 py-3">
-        {record ? (
+        {a.historical ? null : record ? (
           <Button variant="contained" component={Link} href={`/cases/${encodeURIComponent(record.case_id)}`}>
             Work case {record.case_id}
           </Button>
@@ -129,13 +135,14 @@ export function CaseBrief({ a, record }: { a: DmaAssessment; record?: CaseRecord
       </div>
       {open.isError && <Alert severity="error">Case not opened: {open.error.message}</Alert>}
 
-      <Sub title="Signals and fusion">
-        <SignalPanel a={a} />
-      </Sub>
+      <details open className="border-b border-base-300">
+        <summary className="cursor-pointer px-4 py-2 text-[13.5px] font-bold">Signals and fusion</summary>
+        <div className="pb-2"><SignalPanel a={a} /></div>
+      </details>
       <Sub title="Alternatives considered">
         <ul className="space-y-1 px-4 text-[13.5px]">
-          {a.alternatives_considered.map((x) => (
-            <li key={x.type}>
+          {keyedItems(a.alternatives_considered, (x) => [x.type, x.supported, x.ruled_out]).map(({ item: x, key }) => (
+            <li key={key}>
               <strong className="capitalize">{x.type.replace(/_/g, " ")}</strong>:{" "}
               {x.supported ? `supported, ${x.supported}` : `ruled out, ${x.ruled_out}`}
             </li>
@@ -145,8 +152,8 @@ export function CaseBrief({ a, record }: { a: DmaAssessment; record?: CaseRecord
       </Sub>
       <Sub title="Left for people to decide">
         <ul className="list-disc pl-9 text-[13.5px]">
-          {a.human_decides.map((x) => (
-            <li key={x}>{x}</li>
+          {keyedItems(a.human_decides, (line) => line).map(({ item, key }) => (
+            <li key={key}>{item}</li>
           ))}
           {!a.human_decides.length && <li>Whether any field action is needed.</li>}
         </ul>

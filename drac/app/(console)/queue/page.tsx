@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import { fetchCases, fetchPriorities } from "@/lib/api";
+import { ApiError, fetchCases, fetchHistoricalPriorities, fetchPriorities } from "@/lib/api";
 import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
 import { formatDhakaDateTime } from "@/lib/time";
 import { CREWS, onShift } from "@/lib/crews";
@@ -18,15 +18,27 @@ export default function DashboardPage() {
   const priorities = useQuery({ queryKey: queryKeys.priorities, queryFn: fetchPriorities, refetchInterval: POLL_INTERVAL_MS });
   const casesQ = useQuery({ queryKey: queryKeys.cases, queryFn: fetchCases, refetchInterval: POLL_INTERVAL_MS });
   const [picked, setPicked] = useState<string>();
+  const [showHistory, setShowHistory] = useState(false);
+  const outage = priorities.error instanceof ApiError && priorities.error.status === 503;
+  const history = useQuery({
+    queryKey: ["priorities", "historical"],
+    queryFn: fetchHistoricalPriorities,
+    enabled: outage && showHistory,
+  });
 
-  const data = priorities.data;
+  const data = priorities.isError ? (outage && showHistory ? history.data : null) : priorities.data;
   if (!data) {
     return (
       <Panel>
         {priorities.isError ? (
-          <Alert severity="error" action={<Button color="inherit" onClick={() => priorities.refetch()}>Retry now</Button>}>
-            Couldn&apos;t load the ranking, so nothing is shown. Retrying every 10 s.
-          </Alert>
+          <>
+            <Alert severity="error" action={<Button color="inherit" onClick={() => priorities.refetch()}>Retry now</Button>}>
+              Current ranking unavailable. Retrying every 10 s.
+            </Alert>
+            {outage && !showHistory && <Button onClick={() => { setShowHistory(true); void history.refetch(); }}>View historical ranking</Button>}
+            {outage && showHistory && <p className="p-3">{history.isFetching ? "Loading historical ranking…" :
+              history.isError ? "Historical ranking could not be loaded." : "No historical ranking available."}</p>}
+          </>
         ) : (
           <SkeletonRows rows={8} />
         )}
@@ -34,6 +46,8 @@ export default function DashboardPage() {
     );
   }
 
+  const historical = data.assessment_status === "historical";
+  const rankingUnavailable = data.assessment_status === "unavailable" || data.source_health?.ranking === "unavailable";
   const items = data.items;
   const cases = casesQ.data ?? [];
   const openCases = cases.filter((c) => c.status !== "closed");
@@ -54,15 +68,21 @@ export default function DashboardPage() {
     <div className="space-y-4">
       <PageHead
         title="Control room dashboard"
-        note={`Which area to investigate first, and why. Ranking as of ${formatDhakaDateTime(data.as_of)}.`}
+        note={`${historical ? "Historical ranking" : "Ranking"} as of ${formatDhakaDateTime(data.as_of)} (UTC+6).`}
         actions={<Button variant="outlined" component={Link} href="/data">Replay a scenario</Button>}
       />
 
-      {priorities.isError && (
-        <Alert severity="error">Stale view: the last refresh failed. This is the ranking from {formatDhakaDateTime(data.as_of)}.</Alert>
+      {historical && (
+        <Alert severity="warning" action={<Button color="inherit" onClick={() => setShowHistory(false)}>Hide history</Button>}>
+          Current ranking unavailable. Showing a read-only historical ranking from {formatDhakaDateTime(data.as_of)}.
+        </Alert>
+      )}
+      {rankingUnavailable && <Alert severity="error">Current ranking unavailable. The ranking stage did not produce a queue.</Alert>}
+      {!historical && !rankingUnavailable && data.engine_status === "degraded" && (
+        <Alert severity="warning">Current assessment is degraded. Check role availability and historical evidence before acting.</Alert>
       )}
 
-      <div className="stats stats-vertical w-full border border-base-300 bg-base-100 md:stats-horizontal">
+      {!historical && !rankingUnavailable && <div className="stats stats-vertical w-full border border-base-300 bg-base-100 md:stats-horizontal">
         {figures.map((f) => (
           <div key={f.label} className="stat px-4 py-2.5">
             <div className="stat-title text-[13px] text-secondary">{f.label}</div>
@@ -70,9 +90,9 @@ export default function DashboardPage() {
             <div className="stat-desc truncate text-secondary">{f.of}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
-      {items.length === 0 ? (
+      {rankingUnavailable ? null : items.length === 0 ? (
         <Panel>
           <Empty>No areas are ranked yet. Replay a scenario from Data & scenarios.</Empty>
         </Panel>
@@ -80,7 +100,7 @@ export default function DashboardPage() {
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_390px] 2xl:grid-cols-[minmax(0,1fr)_470px]">
           <div className="min-w-0 space-y-4">
             <QueueTable items={items} cases={cases} selectedId={selected?.dma_id} onSelect={setPicked} />
-            <CrewBoard now={data.as_of} items={items} />
+            {!historical && <CrewBoard now={data.as_of} items={items} />}
           </div>
           {selected && (
             <div className="min-w-0 xl:sticky xl:top-2 xl:max-h-[calc(100vh-1rem)] xl:overflow-y-auto">

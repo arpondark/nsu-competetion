@@ -15,7 +15,7 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import { demoFusionFailure, fetchRuns, fetchSystemExtras, fetchSystemStatus, runRanking, toggleEngineRole } from "@/lib/api";
+import { demoFusionFailure, fetchActuatorHealth, fetchRuns, fetchSystemExtras, fetchSystemStatus, runRanking, toggleEngineRole } from "@/lib/api";
 import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
 import { formatDhakaDateTime, formatUtcTooltip } from "@/lib/time";
 import { ENGINE_ROLE_NAMES, ENGINE_ROLE_STATUS_LABELS } from "@/lib/wording";
@@ -33,6 +33,7 @@ export default function SystemPage() {
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState<EngineRoleName | "fusion" | null>(null);
   const status = useQuery({ queryKey: queryKeys.systemStatus, queryFn: fetchSystemStatus, refetchInterval: POLL_INTERVAL_MS });
+  const health = useQuery({ queryKey: ["system", "health"], queryFn: fetchActuatorHealth, refetchInterval: POLL_INTERVAL_MS });
   const extras = useQuery({ queryKey: queryKeys.systemExtras, queryFn: fetchSystemExtras, refetchInterval: POLL_INTERVAL_MS });
   const runs = useQuery({ queryKey: queryKeys.runs, queryFn: fetchRuns, refetchInterval: POLL_INTERVAL_MS });
 
@@ -60,7 +61,20 @@ export default function SystemPage() {
       />
       {status.isError && <Alert severity="error">Stale view: the last refresh failed.</Alert>}
       {action.isError && <Alert severity="error">Not applied: {action.error.message}</Alert>}
-      {s.fallback_used && <Alert severity="warning">The fallback ranker produced the current queue. Every area needs manual review. Run the ranking again to return to fusion.</Alert>}
+      <Panel className="flex flex-wrap gap-5 px-4 py-3">
+        <span>Spring Boot health <strong>{health.isError ? "Unavailable" : health.data?.status ?? "Checking"}</strong></span>
+        <span>Python service <strong>{s.intelligence_provider === "legacy" ? "Legacy provider selected" :
+          health.isError ? "Unknown" : health.data?.components?.python?.status ?? "Checking"}</strong></span>
+        <span>Latest assessment <strong className="capitalize">{s.assessment_status ?? "Unknown"}</strong></span>
+        {s.engine_status && <span>Engine result <strong className="capitalize">{s.engine_status}</strong></span>}
+      </Panel>
+      {s.failed_roles?.map((failure, i) => (
+        <Alert key={`${failure.role}-${failure.dma_id}-${i}`} severity="warning">
+          {s.assessment_status === "historical" ? "Historical worker failure" : "Worker failure"} · {failure.role}
+          {failure.dma_id ? ` · ${failure.dma_id}` : ""} · {failure.code.replaceAll("_", " ")}
+        </Alert>
+      ))}
+      {s.fallback_used && s.assessment_status !== "historical" && <Alert severity="warning">The fallback ranker produced the current queue. Every area needs manual review. Run the ranking again to return to fusion.</Alert>}
       {s.last_error && <Alert severity="error">Last engine error: {s.last_error}</Alert>}
 
       <Section title="Intelligence roles" note="Switch a role off to show that fusion carries on with the others and says what is missing.">

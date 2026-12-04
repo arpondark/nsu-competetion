@@ -30,7 +30,7 @@ function FitAndFollow({ areas, selectedId, reduceMotion }: Omit<MapViewProps, "o
         [b.south, b.west],
         [b.north, b.east],
       ],
-      { padding: [48, 48], maxZoom: 14 }
+      { padding: [48, 48], maxZoom: 14, animate: false }
     );
     fitted.current = true;
   }, [areas, map]);
@@ -41,7 +41,7 @@ function FitAndFollow({ areas, selectedId, reduceMotion }: Omit<MapViewProps, "o
     if (!a || !fitted.current) return;
     const target = L.latLng(a.lat, a.lng);
     if (map.getBounds().pad(-0.2).contains(target)) return;
-    if (reduceMotion) map.setView(target, map.getZoom());
+    if (reduceMotion) map.setView(target, map.getZoom(), { animate: false });
     else map.flyTo(target, Math.max(map.getZoom(), 13), { duration: 0.6 });
   }, [areas, map, reduceMotion, selectedId]);
 

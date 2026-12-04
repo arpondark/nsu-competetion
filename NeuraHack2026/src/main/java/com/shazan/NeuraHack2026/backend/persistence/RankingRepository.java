@@ -38,7 +38,7 @@ public class RankingRepository {
             ps.setString(2, a.dmaId());
             ps.setInt(3, a.rank());
             ps.setDouble(4, a.priorityScore());
-            ps.setDouble(5, a.confidence());
+            ps.setObject(5, a.confidence(), java.sql.Types.DOUBLE);
             ps.setString(6, a.riskType());
             ps.setBoolean(7, a.reviewRequired());
             ps.setString(8, json.writeValueAsString(a));

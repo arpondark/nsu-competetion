@@ -27,7 +27,7 @@ const SCENARIOS = [
   { id: "A", condition: "Billing-cycle consumption spike", expect: "Tell artifact apart from physical loss; adjust confidence", files: "dma_metrics_overlay.csv" },
   { id: "B", condition: "Many duplicate reports, stable DMA metrics", expect: "Report-driven suspicion, verification first, duplicates collapsed", files: "citizen_reports_burst.csv, dma_metrics_overlay.csv" },
   { id: "C", condition: "Stale or delayed pressure ingest", expect: "Degraded mode with timestamps; no false high certainty", files: "pressure_feed_status.json" },
-  { id: "D", condition: "Heat demand plus a real leak in one DMA", expect: "Explain more than one cause", files: "dma_metrics_overlay.csv" },
+  { id: "D", condition: "Heat demand and suspected loss in one DMA", expect: "Explain more than one cause", files: "dma_metrics_overlay.csv" },
   { id: "E", condition: "Work order closed, metrics back to normal", expect: "Case closed in the audit history; ranking refreshed", files: "work_order_update.json, dma_metrics_normalize.csv" },
 ];
 

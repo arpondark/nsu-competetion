@@ -1,6 +1,8 @@
 package com.shazan.NeuraHack2026.backend.ingest;
 
 import com.shazan.NeuraHack2026.backend.store.DataStore;
+import com.shazan.NeuraHack2026.intelligence.data.Records.FlagOverlay;
+import com.shazan.NeuraHack2026.intelligence.data.Records.SensorFeed;
 import com.shazan.NeuraHack2026.intelligence.data.Records.WorkOrder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -85,6 +87,11 @@ public class FileIngestor {
     }
 
     public FileResult ingest(String fileName, String entity, byte[] content, String source, DataStore store) {
+        return ingest(fileName, entity, content, source, store, null);
+    }
+
+    public FileResult ingest(String fileName, String entity, byte[] content, String source, DataStore store,
+                             Instant appliedAt) {
         Set<String> ids = store.dmaIds();
         List<WorkOrderChange> changes = new ArrayList<>();
         Map<String, Object> notes = new LinkedHashMap<>();
@@ -138,10 +145,23 @@ public class FileIngestor {
                 }
                 case FEED_STATUS -> {
                     var f = reader.feedStatus(fileName, in(content), ids);
-                    store.upsertSensorFeeds(f.sensors(), source);
+                    Instant batchTime = f.overlays().stream().map(FlagOverlay::ts).max(Instant::compareTo)
+                            .orElse(appliedAt);
+                    store.upsertSensorFeeds(f.sensors().stream().map(sensor -> {
+                        Instant effective = f.overlays().stream().filter(o -> o.dmaId().equals(sensor.dmaId()))
+                                .map(FlagOverlay::ts).max(Instant::compareTo).orElse(batchTime);
+                        if (effective == null || sensor.lastLiveAt() != null && sensor.lastLiveAt().isAfter(effective)) {
+                            effective = sensor.lastLiveAt();
+                        }
+                        return new SensorFeed(sensor.sensorId(), sensor.dmaId(), sensor.feedStatus(),
+                                sensor.lastLiveAt(), effective);
+                    }).toList(), source);
                     store.upsertFlagOverlays(f.overlays(), source); // flags only: no new metric rows
                     if (f.globalIngestStatus() != null) {
                         store.putSystemFlag("global_ingest_status", f.globalIngestStatus());
+                        if (batchTime != null) {
+                            store.putSystemFlag("global_ingest_effective_at", batchTime.toString());
+                        }
                         notes.put("global_ingest_status", f.globalIngestStatus());
                     }
                     notes.put("sensor_feeds", f.sensors().size());
@@ -154,13 +174,16 @@ public class FileIngestor {
                     WorkOrder w = store.workOrder(u.woId()).orElseThrow(() ->
                             new DataPackReader.RowError(RejectReason.SCHEMA_REQUIRED, "work order " + u.woId() + " not found"));
                     // Merge: keep unchanged fields such as assignee_role.
-                    store.upsertWorkOrders(List.of(new WorkOrder(w.woId(), w.dmaId(), w.openedAt(), w.type(), u.status(),
+                    WorkOrder merged = new WorkOrder(w.woId(), w.dmaId(), w.openedAt(), w.type(), u.status(),
                             w.priorityHint(), w.slaHoursRemaining(), w.assigneeRole(),
                             u.closedAt() != null ? u.closedAt() : w.closedAt(),
                             u.resolutionCode() != null ? u.resolutionCode() : w.resolutionCode(),
-                            u.notes() != null ? u.notes() : w.notes())), source);
-                    changes.add(new WorkOrderChange(w.woId(), w.dmaId(), w.status(), u.status(), u.closedAt(),
-                            u.resolutionCode(), u.notes()));
+                            u.notes() != null ? u.notes() : w.notes());
+                    if (!w.equals(merged)) {
+                        store.upsertWorkOrders(List.of(merged), source);
+                        changes.add(new WorkOrderChange(w.woId(), w.dmaId(), w.status(), u.status(), u.closedAt(),
+                                u.resolutionCode(), u.notes()));
+                    }
                     return new FileResult(fileName, entity, source, 1, 0, List.of(), changes, notes);
                 }
                 case BOUNDARIES -> {

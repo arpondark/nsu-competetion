@@ -33,7 +33,10 @@ public final class Records {
     public record FlagOverlay(String dmaId, Instant ts, List<String> dataQualityFlags) {
     }
 
-    public record SensorFeed(String sensorId, String dmaId, String feedStatus, Instant lastLiveAt) {
+    public record SensorFeed(String sensorId, String dmaId, String feedStatus, Instant lastLiveAt, Instant effectiveAt) {
+        public SensorFeed(String sensorId, String dmaId, String feedStatus, Instant lastLiveAt) {
+            this(sensorId, dmaId, feedStatus, lastLiveAt, null);
+        }
     }
 
     public record PressureEvent(String eventId, String dmaId, Instant tsStart, Instant tsEnd, String severity,

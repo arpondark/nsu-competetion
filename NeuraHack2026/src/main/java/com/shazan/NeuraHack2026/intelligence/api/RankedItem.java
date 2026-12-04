@@ -5,7 +5,7 @@ import tools.jackson.databind.annotation.JsonNaming;
 
 /** Compact row of the ranked list, for list views. */
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-public record RankedItem(int rank, String dmaId, String dmaName, double priorityScore, double confidence,
+public record RankedItem(int rank, String dmaId, String dmaName, double priorityScore, Double confidence,
                          String confidenceLevel, String riskType, boolean reviewRequired, String recommendedAction,
                          String crewId) {
 

@@ -55,7 +55,9 @@ export const CASE_STATUS_LABELS: Record<CaseStatus, string> = {
 export const CONFIDENCE_LEVEL_LABELS: Record<ConfidenceLevel, string> = {
   high: "High confidence",
   medium: "Medium confidence",
+  moderate: "Moderate confidence",
   low: "Low confidence",
+  unavailable: "Confidence unavailable",
 };
 
 export const FEED_STATE_LABELS: Record<FeedState, string> = {

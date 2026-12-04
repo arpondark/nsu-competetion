@@ -7,6 +7,7 @@
  * Each adapter passes through data that is already in UI shape (mock fixtures).
  */
 import type {
+  IntelligenceStatus,
   AuditEntry,
   CaseRecord,
   CaseStatus,
@@ -76,11 +77,15 @@ type RawAssessment = Omit<DmaAssessment, "alternatives_considered" | "explanatio
 
 export function adaptAssessment(
   raw: RawAssessment,
-  extra: { zone?: string; dma_name?: string; case_id?: string } = {}
+  extra: { zone?: string; dma_name?: string; case_id?: string; historical?: boolean } = {}
 ): DmaAssessment {
   const freshness = raw.data_freshness ?? ({} as DmaAssessment["data_freshness"]);
+  const python = raw.python_assessment;
   return {
     ...raw,
+    historical: extra.historical,
+    confidence: python ? null : raw.confidence ?? null,
+    recommended_action: python?.recommended_action.description ?? raw.recommended_action,
     dma_name: raw.dma_name ?? extra.dma_name,
     zone: raw.zone ?? extra.zone,
     case_id: raw.case_id ?? extra.case_id,
@@ -119,15 +124,15 @@ export function placeholderAssessment(dmaId: string, dmaName?: string, nowIso?: 
     dma_id: dmaId,
     dma_name: dmaName,
     rank: 0,
-    priority_score: 0,
-    confidence: 0,
-    confidence_level: "low",
+    priority_score: null,
+    confidence: null,
+    confidence_level: "unavailable",
     confidence_reasons: ["No assessment has run for this area yet"],
     risk_type: "normal",
     review_required: true,
     recommended_action: "Wait for the next ranking run before acting on this area",
     crew_suggestion: null,
-    scores: { water_anomaly: 0, hydraulic: 0, complaint: 0, impact: 0, urgency: 0 },
+    scores: { water_anomaly: null, hydraulic: null, complaint: null, impact: null, urgency: null },
     roles: { temporal: offline, hydraulic: offline, reports: offline },
     evidence: [],
     alternatives_considered: [],
@@ -146,7 +151,7 @@ export function placeholderAssessment(dmaId: string, dmaName?: string, nowIso?: 
 /* Priorities                                                          */
 /* ------------------------------------------------------------------ */
 
-interface BackendPriorities {
+interface BackendPriorities extends IntelligenceStatus {
   sim_now: string;
   computed_at: string;
   policy_version: string;
@@ -166,6 +171,7 @@ export function adaptPriorities(
       zone: dmas.get(a.dma_id)?.zone_code,
       dma_name: dmas.get(a.dma_id)?.name,
       case_id: openCaseByDma.get(a.dma_id),
+      historical: b.assessment_status === "historical",
     })
   );
   return {
@@ -174,6 +180,11 @@ export function adaptPriorities(
     policy_version: b.policy_version,
     fallback_used: b.fallback_used,
     total_dmas: dmas.size || items.length,
+    assessment_status: b.assessment_status,
+    intelligence_provider: b.intelligence_provider,
+    engine_status: b.engine_status,
+    failed_roles: b.failed_roles,
+    source_health: b.source_health,
   };
 }
 
@@ -181,7 +192,7 @@ export function adaptPriorities(
 /* System status                                                       */
 /* ------------------------------------------------------------------ */
 
-interface BackendSystemStatus {
+interface BackendSystemStatus extends IntelligenceStatus {
   sim_now: string;
   global_ingest_status: string;
   feeds: { sensor_id: string; dma_id: string; feed_status: string; last_live_at: string | null }[];
@@ -194,7 +205,7 @@ interface BackendSystemStatus {
 /** Disabled, or unavailable for every area → UNAVAILABLE; any area not OK → DEGRADED. */
 function worstRoleStatus(counts: Record<string, number>, enabled: boolean): EngineRoleStatus {
   const total = Object.values(counts).reduce((s, n) => s + n, 0);
-  if (!enabled || (total > 0 && counts.UNAVAILABLE === total)) return "UNAVAILABLE";
+  if (!enabled || total === 0 || counts.UNAVAILABLE === total) return "UNAVAILABLE";
   if (counts.DEGRADED || counts.UNAVAILABLE) return "DEGRADED";
   return "OK";
 }
@@ -237,6 +248,7 @@ export function adaptSystemStatus(raw: unknown, dmas: Map<string, DmaSummary>): 
     .map((f) => f.dma_id);
   const anyRoleDown = Object.values(roles).some((r) => r.status !== "OK");
   const degraded =
+    b.engine_status === "degraded" || b.assessment_status === "unavailable" || b.assessment_status === "historical" ||
     b.fallback_used ||
     anyRoleDown ||
     degraded_dmas.length > 0 ||
@@ -252,7 +264,12 @@ export function adaptSystemStatus(raw: unknown, dmas: Map<string, DmaSummary>): 
     roles,
     feeds,
     ingest_status: b.global_ingest_status,
-    last_error: b.last_run?.last_error ?? null,
+    last_error: b.intelligence_error ?? b.last_run?.last_error ?? null,
+    assessment_status: b.assessment_status,
+    intelligence_provider: b.intelligence_provider,
+    engine_status: b.engine_status,
+    failed_roles: b.failed_roles,
+    source_health: b.source_health,
   };
 }
 
@@ -423,6 +440,7 @@ interface BackendDmaDetail {
     boundary_geojson?: string | object | null;
   };
   latest_assessment: RawAssessment | null;
+  historical_assessment?: RawAssessment | null;
   metrics?: BackendMetric[];
   pressure_events?: {
     event_id: string;
@@ -443,6 +461,7 @@ interface BackendDmaDetail {
   reports_with_themes?: {
     report: { report_id: string; channel: string; root_id: string | null; dma_id: string | null };
     theme: string | null;
+    python_evidence?: { duplicate_kind?: string };
   }[];
 }
 
@@ -526,7 +545,9 @@ export function adaptDmaDetail(dmaId: string, raw: unknown): DmaDetailResponse {
       sample_ids: [],
     };
     t.member_count += 1;
-    if (r.report.report_id !== id) t.duplicates_collapsed += 1;
+    if (r.report.report_id !== id || ["explicit", "likely"].includes(r.python_evidence?.duplicate_kind ?? "")) {
+      t.duplicates_collapsed += 1;
+    }
     if (!t.channels.includes(r.report.channel)) t.channels.push(r.report.channel);
     if (r.report.dma_id == null) t.needs_review = true;
     if (t.sample_ids.length < 3) t.sample_ids.push(r.report.report_id);
@@ -554,6 +575,8 @@ export function adaptDmaDetail(dmaId: string, raw: unknown): DmaDetailResponse {
     population_est: b.dma?.population_est,
     assessment: b.latest_assessment
       ? adaptAssessment(b.latest_assessment, { zone: b.dma?.zone_code, dma_name: name })
+      : b.historical_assessment
+        ? adaptAssessment(b.historical_assessment, { zone: b.dma?.zone_code, dma_name: name, historical: true })
       : placeholderAssessment(dmaId, name, b.sim_now),
     night_flow_series,
     apparent_loss_series,

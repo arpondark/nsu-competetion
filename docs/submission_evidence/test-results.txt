@@ -1,0 +1,42 @@
+Recorded output from the isolated local stack
+
+Python regression, final rehearsal
+202 passed, 2 warnings, 385 subtests passed in 5.12s
+
+Java regression, Stage 3, including Spring Boot to FastAPI HTTP integration
+[INFO] Tests run: 52, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+Frontend, final rehearsal
+TypeScript passed
+ESLint passed
+bun test v1.4.4 (38afee6c8)
+
+ 12 pass
+ 0 fail
+ 90 expect() calls
+Ran 12 tests across 4 files. [21.00ms]
+✓ Compiled successfully in 1463ms
+  Finished TypeScript in 4.8s ...
+  Finalizing page optimization ...
+
+Chrome browser, separate validation database, final rehearsal
+BASELINE: [('Mohammadpur Beribadh', 73.4594), ('Mirpur-10 Block A', 71.4042)]
+A: billing artifact and meter review
+B: rank 3, service concern 71.9324, physical-loss score 0, raw 10 / explicit duplicates 4 / effective 6
+C: stale and offline feeds, low confidence and original historical score
+D: increased demand and suspected physical loss
+E: corrected priority 44.7051, case closed, original owner retained, audit and template visible
+B+C: both replay orders and repeated imports returned eight identical assessments
+SYSTEM: disabled/re-enabled citizen role, simulated fusion failure and recovered; DeepSeek blank
+CASES: created, reviewed and assigned, acknowledged, started, escalated and closed a disposable case through the UI
+HIGH-PRIORITY CASE: baseline rank 1, acoustic verification visible, assigned CREW-N1, retained night crew lead ownership, status ASSIGNED and audit entry present
+
+Chrome evidence-key check, preceding frontend follow-up
+Baseline: 8 areas, 183 displayed evidence rows verified
+B: 8 areas, 193 displayed evidence rows verified
+C: 8 areas, 135 displayed evidence rows verified
+B+C: 8 areas, 145 displayed evidence rows verified
+C+B: 8 areas, 145 displayed evidence rows verified
+Verified 23 collisions under the old code-plus-text key. No React key warnings.
+Map evidence preview, full case evidence table and historical evidence rendered without React key warnings

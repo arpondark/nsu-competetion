@@ -34,6 +34,12 @@ public class DataTablesRepository {
     }
 
     @Transactional
+    public void replaceSyntheticHistory(DataStore store) {
+        jdbc.update("delete from dma_metrics where is_synthetic");
+        syncAll(store);
+    }
+
+    @Transactional
     public void syncAll(DataStore store) {
         Map<String, String> boundaries = store.boundaries();
         batch("""
@@ -129,18 +135,19 @@ public class DataTablesRepository {
                     ps.setString(4, store.source("overlay", o.dmaId() + "|" + o.ts()));
                 });
         batch("""
-                insert into feed_status (sensor_id, dma_id, feed_status, last_live_at, source) values (?,?,?,?,?)
+                insert into feed_status (sensor_id, dma_id, feed_status, last_live_at, source, effective_at) values (?,?,?,?,?,?)
                 on conflict (sensor_id) do update set dma_id = excluded.dma_id, feed_status = excluded.feed_status,
-                  last_live_at = excluded.last_live_at, source = excluded.source""",
+                  last_live_at = excluded.last_live_at, source = excluded.source, effective_at = excluded.effective_at""",
                 store.sensorFeeds(), (ps, f) -> {
                     ps.setString(1, f.sensorId());
                     ps.setString(2, f.dmaId());
                     ps.setString(3, f.feedStatus());
                     setTs(ps, 4, f.lastLiveAt());
                     ps.setString(5, store.source("feed", f.sensorId()));
+                    setTs(ps, 6, f.effectiveAt());
                 });
         batch("insert into system_flags (key, value) values (?,?) on conflict (key) do update set value = excluded.value",
-                List.copyOf(store.systemFlags().entrySet()), (ps, e) -> {
+                store.systemFlags().entrySet().stream().filter(e -> !e.getKey().equals("python_timeline_id")).toList(), (ps, e) -> {
                     ps.setString(1, e.getKey());
                     ps.setString(2, e.getValue());
                 });
@@ -257,7 +264,7 @@ public class DataTablesRepository {
         });
         jdbc.query("select * from feed_status", rs -> {
             store.upsertSensorFeeds(List.of(new SensorFeed(rs.getString("sensor_id"), rs.getString("dma_id"),
-                    rs.getString("feed_status"), ts(rs, "last_live_at"))), rs.getString("source"));
+                    rs.getString("feed_status"), ts(rs, "last_live_at"), ts(rs, "effective_at"))), rs.getString("source"));
         });
         jdbc.query("select * from system_flags where key <> 'sim_now'", rs -> {
             store.putSystemFlag(rs.getString("key"), rs.getString("value"));

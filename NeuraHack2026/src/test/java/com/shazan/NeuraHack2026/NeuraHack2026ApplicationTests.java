@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Full application against a real PostgreSQL. Start it first from the repo root:
  * a PostgreSQL at DB_URL (default localhost:5432/nsu, user/password neura). Skipped when no database is reachable.
  */
-@SpringBootTest(properties = {"app.deepseek.api-key="})
+@SpringBootTest(properties = {"app.deepseek.api-key=", "app.intelligence-provider=legacy"})
 class NeuraHack2026ApplicationTests {
 
     @org.junit.jupiter.api.BeforeAll

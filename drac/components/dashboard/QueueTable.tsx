@@ -12,11 +12,12 @@ import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import type { CaseRecord, DmaAssessment } from "@/lib/types";
+import { keyedItems } from "@/lib/listKeys";
 import { formatRiskType } from "@/lib/wording";
-import { criticalSites, slaHoursLeft } from "@/lib/assessment";
+import { criticalSites, formatCode, formatScore, slaHoursLeft } from "@/lib/assessment";
 import { formatDhakaTimeOnly } from "@/lib/time";
 import { CaseStatusBadge, ConfidenceMeter, FreshnessBadge, ReviewRequiredTag, RiskTypeBadge } from "@/components/queue/QueueBadges";
-import { FactorBreakdown, FACTORS } from "@/components/queue/FactorBreakdown";
+import { CrewSuggestion, FactorBreakdown } from "@/components/queue/FactorBreakdown";
 import { Empty, Section } from "@/components/ui/primitives";
 
 type View = "all" | "review" | "degraded";
@@ -44,7 +45,7 @@ export function QueueTable({
   return (
     <Section
       title="Investigate first"
-      note={`Ranked by the fusion policy. Weights: ${FACTORS.map((f) => `${f.label.toLowerCase()} ${f.weight}%`).join(", ")}.`}
+      note="Operational priority uses the ranking factors. Role scores and confidence are shown separately."
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)} aria-label="Queue view">
@@ -78,6 +79,8 @@ export function QueueTable({
               const sites = criticalSites(a);
               const c = cases.find((x) => x.dma_id === a.dma_id && x.status !== "closed");
               const selected = a.dma_id === selectedId;
+              const python = a.python_assessment;
+              const sources = python?.intelligence.source_assessments;
               return (
                 <TableRow
                   key={a.dma_id}
@@ -102,17 +105,27 @@ export function QueueTable({
                     <div className="mb-1 text-[12.5px] text-secondary">{a.dma_id}</div>
                     <div className="flex flex-wrap items-center gap-2">
                       <RiskTypeBadge riskType={a.risk_type} />
+                      {a.historical && <span className="text-warning">Historical</span>}
                       {a.review_required && <ReviewRequiredTag required reasons={a.caveats} />}
                     </div>
+                      {python && keyedItems(python.risk_patterns, (pattern) => [pattern.code, pattern.explanation]).map(({ item: pattern, key }) => (
+                      <div key={key} className="text-[12px] capitalize" title={pattern.explanation}>{formatCode(pattern.code)}</div>
+                    ))}
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-start gap-2">
-                      <span className="w-9 text-[18px] font-bold">{Math.round(a.priority_score)}</span>
-                      <FactorBreakdown scores={a.scores} />
+                    <div className="flex flex-wrap items-start gap-2">
+                      <span className="text-[18px] font-bold">{formatScore(a.priority_score)}</span>
+                      <FactorBreakdown assessment={a} />
                     </div>
+                    {python && (
+                      <div className="mt-1 space-y-1 text-[12px] text-secondary">
+                        <div>Temporal {formatScore(a.roles.temporal.score)} · Hydraulic {formatScore(a.roles.hydraulic.score)} · Citizen {formatScore(sources?.citizen?.data_status === "no_reports" ? sources.citizen.original_score : a.roles.reports.score)}</div>
+                        <div>Physical-loss suspicion {formatScore(python.physical_loss_score)} · Service concern {formatScore(python.service_concern_score)}</div>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>
-                    <ConfidenceMeter confidence={a.confidence} level={a.confidence_level} feedState={a.data_freshness.pressure_feed} reasons={a.confidence_reasons} />
+                    <ConfidenceMeter confidence={a.confidence} level={a.confidence_level} feedState={a.data_freshness.pressure_feed} reasons={a.confidence_reasons.map(formatCode)} />
                     <div className="mt-1">
                       <FreshnessBadge feedState={a.data_freshness.pressure_feed} lastLiveAt={a.data_freshness.pressure_last_live_at} />
                     </div>
@@ -122,7 +135,9 @@ export function QueueTable({
                   </TableCell>
                   <TableCell sx={{ minWidth: 125 }}>
                     <div className={`text-[13px] font-bold ${sla && sla.hours <= 48 ? "text-error" : ""}`}>
-                      {sla ? `${sla.hours} h SLA left` : "No open work order"}
+                      {sla ? `${sla.hours} h SLA left` : python?.work_order_context.active_count
+                        ? "SLA unavailable" : python?.work_order_context.availability === "unavailable"
+                          ? "Work orders unavailable" : "No open work order"}
                     </div>
                     {sla && <div className="text-[12px] text-secondary">{sla.wo}</div>}
                     {sites.length > 0 && (
@@ -140,6 +155,12 @@ export function QueueTable({
                       <span className="text-[13px] text-secondary">No open case</span>
                     )}
                     </div>
+                    {python && (
+                      <div className="mt-1.5">
+                        <div className="text-[12.5px]">{a.recommended_action}</div>
+                        <CrewSuggestion suggestion={a.crew_suggestion} assessment={a} />
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
               );

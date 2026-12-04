@@ -79,18 +79,14 @@ export default function LandingPage() {
       }))
     : snapshot?.points ?? [];
 
-  const latestFlow =
-    gulDetail?.night_flow_series?.at(-1)?.night_flow_kl_h ??
-    snapshot?.latest_night_flow_kl_h ??
-    21.5;
-
-  const changePct = snapshot?.change_pct ?? 17.1;
-
-  const staleCount =
-    systemStatus?.feeds.filter((f) => f.pressure_feed === "stale").length ?? 1;
-  const offlineCount =
-    systemStatus?.feeds.filter((f) => f.pressure_feed === "offline").length ?? 1;
-  const policyVersion = systemStatus?.policy_version ?? "fusion-v1";
+  const liveFlow = gulDetail?.night_flow_series.at(-1);
+  const latestFlow = liveFlow?.night_flow_kl_h ?? snapshot?.latest_night_flow_kl_h;
+  const changePct = liveFlow
+    ? gulDetail?.assessment.evidence.find((item) => item.metric === "night_flow_vs_median_pct")?.value
+    : snapshot?.change_pct;
+  const staleCount = systemStatus?.feeds.filter((f) => f.pressure_feed === "stale").length;
+  const offlineCount = systemStatus?.feeds.filter((f) => f.pressure_feed === "offline").length;
+  const liveQueue = priorities && !prioritiesOffline && priorities.assessment_status !== "unavailable";
 
   return (
     <div className="min-h-screen bg-[#EEF1EC] text-[#26343B]">
@@ -146,11 +142,11 @@ export default function LandingPage() {
                   Tonight&apos;s queue
                 </h2>
                 <span className="text-[13px] font-bold text-[#3F7D4E]">
-                  {priorities && !prioritiesOffline ? "Live" : "Offline"}
+                  {liveQueue ? priorities.engine_status === "degraded" ? "Degraded" : "Live" : "Unavailable"}
                 </span>
               </div>
 
-              {priorities && !prioritiesOffline ? (
+              {liveQueue ? (
                 <div>
                   {priorities.items.slice(0, 3).map((item) => (
                     <PriorityRow
@@ -167,10 +163,10 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {heroPoints.length > 0 && (
+          {heroPoints.length > 0 && latestFlow != null && (
             <NightFlowHeroLine
               points={heroPoints}
-              changePct={changePct}
+              changePct={changePct ?? null}
               latestFlow={latestFlow}
             />
           )}
@@ -228,8 +224,8 @@ export default function LandingPage() {
       </main>
 
       <footer className="max-w-[1160px] mx-auto px-6 py-5 border-t border-[#D4DCD6] text-[14px] text-[#4B5C65] tabular-nums">
-        System now: 3 feeds ({staleCount} stale, {offlineCount} offline) · 3
-        checks running · {policyVersion}
+        {systemStatus ? `${systemStatus.feeds.length} pressure feeds reported (${staleCount} stale, ${offlineCount} offline) · ${systemStatus.policy_version ?? "Policy unavailable"}`
+          : "System status unavailable"}
       </footer>
     </div>
   );

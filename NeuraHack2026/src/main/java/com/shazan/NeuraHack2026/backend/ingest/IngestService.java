@@ -89,12 +89,18 @@ public class IngestService {
      * uploads, replays, cases and the clock survive a restart. Only POST /ingest/reset goes back to samples.
      */
     @EventListener(ApplicationReadyEvent.class)
-    public synchronized void onStartup() {
+    public void onStartup() {
+        synchronized (intel.runLock()) {
+            restoreOrLoad();
+        }
+    }
+
+    private void restoreOrLoad() {
         if (!app.isReloadSamplesOnStartup() && tables.hasData()) {
             store.clear();
             tables.loadInto(store);
             store.generateHistory();
-            tables.syncAll(store);
+            tables.replaceSyntheticHistory(store);
             tables.systemFlag("sim_now").map(Instant::parse).ifPresent(clock::set);
             int seeded = cases.seedFromWorkOrders();
             log.atInfo().addKeyValue("event", "restored_from_db").addKeyValue("counts", store.counts())
@@ -103,12 +109,13 @@ public class IngestService {
             return;
         }
         log.atInfo().addKeyValue("event", "startup_load").addKeyValue("data_pack_dir", app.getDataPackDir()).log("startup_load");
+        intel.clearRanking();
         tables.truncateAll();
         loadStartup("startup");
     }
 
     /** Clears memory, loads the samples in order, generates history, seeds cases, runs the engine. */
-    private synchronized void loadStartup(String trigger) {
+    private void loadStartup(String trigger) {
         store.clear();
         List<FileResult> results = loader.loadSamples(dataPack(), store);
         results.forEach(this::logBatch);
@@ -120,25 +127,42 @@ public class IngestService {
     }
 
     /** Reset: empties data tables, cases and rankings (rejects are kept), then reruns the startup load. */
-    public synchronized Map<String, Object> reset() {
+    public Map<String, Object> reset() {
+        synchronized (intel.runLock()) {
+            return resetData();
+        }
+    }
+
+    private Map<String, Object> resetData() {
+        intel.clearRanking();
         tables.truncateAll();
         clock.reset();
         clock.set(Instant.parse(app.getSimClockDefault()));
         loadStartup("reset");
         log.atInfo().addKeyValue("event", "data_reset").addKeyValue("clock", clock.now()).log("data_reset");
-        return Map.of("clock", clock.now(), "run_id", intel.requireLatest().run().runId());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("clock", clock.now());
+        out.put("run_id", intel.currentRunId());
+        return out;
     }
 
-    public synchronized Map<String, Object> replay(String scenarioId, Instant now) {
+    public Map<String, Object> replay(String scenarioId, Instant now) {
+        synchronized (intel.runLock()) {
+            return applyReplay(scenarioId, now);
+        }
+    }
+
+    private Map<String, Object> applyReplay(String scenarioId, Instant now) {
         Scenario sc = Scenario.parse(scenarioId);
+        Instant replayAt = now != null ? now : sc.defaultNow;
         List<FileResult> results = replayer.replay(sc, dataPack(), store);
+        clock.set(replayAt);
         List<Map<String, Object>> files = new ArrayList<>();
         for (FileResult r : results) {
             files.add(logBatch(r));
             r.workOrderChanges().forEach(cases::onWorkOrderChange);
         }
         tables.syncAll(store);
-        clock.set(now != null ? now : sc.defaultNow);
         log.atInfo().addKeyValue("event", "scenario_replayed").addKeyValue("scenario", sc.name())
                 .addKeyValue("clock", clock.now()).log("scenario_replayed");
         events.publishEvent(new DataChangedEvent(sc.source()));
@@ -147,11 +171,17 @@ public class IngestService {
         out.put("title", sc.title);
         out.put("files", files);
         out.put("clock", clock.now());
-        out.put("run_id", intel.requireLatest().run().runId());
+        out.put("run_id", intel.currentRunId());
         return out;
     }
 
-    public synchronized List<Map<String, Object>> upload(List<MultipartFile> files) {
+    public List<Map<String, Object>> upload(List<MultipartFile> files) {
+        synchronized (intel.runLock()) {
+            return ingestUploads(files);
+        }
+    }
+
+    private List<Map<String, Object>> ingestUploads(List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             throw ApiException.badRequest("no files uploaded (multipart field 'files')");
         }
@@ -169,7 +199,7 @@ public class IngestService {
             } catch (IOException e) {
                 throw ApiException.badRequest("could not read " + name);
             }
-            FileResult r = ingestor.ingest(name, FileIngestor.detectEntity(name, bytes), bytes, "upload", store);
+            FileResult r = ingestor.ingest(name, FileIngestor.detectEntity(name, bytes), bytes, "upload", store, clock.now());
             out.add(logBatch(r));
             r.workOrderChanges().forEach(cases::onWorkOrderChange);
             changed |= r.accepted() > 0;

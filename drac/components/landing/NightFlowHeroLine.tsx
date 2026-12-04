@@ -16,7 +16,7 @@ export function NightFlowHeroLine({
   latestFlow,
 }: {
   points: HeroPoint[];
-  changePct: number;
+  changePct: number | null;
   latestFlow: number;
 }) {
   const width = 1040;
@@ -92,14 +92,14 @@ export function NightFlowHeroLine({
           DMA-GUL-014 night flow vs 28-day normal band
         </span>
         <span className="font-bold text-[#B8691A] tabular-nums">
-          {latestFlow} kL/h · +{Math.round(changePct)}% above its normal
+          {latestFlow} kL/h{changePct != null ? ` · ${changePct > 0 ? "+" : ""}${Math.round(changePct)}% from baseline` : ""}
         </span>
       </div>
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label={`DMA-GUL-014 night flow climbing to ${latestFlow} kL/h, +${Math.round(changePct)}% above its 28-day normal band`}
+        aria-label={`DMA-GUL-014 night flow ${latestFlow} kL/h${changePct != null ? `, ${Math.round(changePct)}% from baseline` : ""}`}
         className="w-full h-auto border-y border-[#D4DCD6] bg-[#F7F9F6]"
       >
         <path d={bandPath} fill="#DCE6E9" opacity={0.8} />

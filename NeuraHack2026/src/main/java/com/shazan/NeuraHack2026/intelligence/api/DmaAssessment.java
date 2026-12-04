@@ -1,6 +1,7 @@
 package com.shazan.NeuraHack2026.intelligence.api;
 
 import com.shazan.NeuraHack2026.intelligence.role.Evidence;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
@@ -18,7 +19,7 @@ public record DmaAssessment(
         String dmaName,
         int rank,
         double priorityScore,
-        double confidence,
+        Double confidence,
         String confidenceLevel,
         List<String> confidenceReasons,
         String riskType,
@@ -37,7 +38,22 @@ public record DmaAssessment(
         Map<String, String> explanation,
         boolean fallbackUsed,
         String policyVersion,
-        Instant computedAt) {
+        Instant computedAt,
+        JsonNode pythonAssessment) {
+
+    public DmaAssessment(String dmaId, String dmaName, int rank, double priorityScore, double confidence,
+                         String confidenceLevel, List<String> confidenceReasons, String riskType,
+                         boolean reviewRequired, String recommendedAction, String crewTypeNeeded,
+                         CrewSuggestion crewSuggestion, Map<String, Double> scores,
+                         Map<String, Map<String, Object>> roles, List<Evidence> evidence,
+                         List<Map<String, String>> alternativesConsidered, List<String> caveats,
+                         List<String> humanDecides, Map<String, Object> dataFreshness, Instant rankBasisAsOf,
+                         Map<String, String> explanation, boolean fallbackUsed, String policyVersion, Instant computedAt) {
+        this(dmaId, dmaName, rank, priorityScore, confidence, confidenceLevel, confidenceReasons, riskType,
+                reviewRequired, recommendedAction, crewTypeNeeded, crewSuggestion, scores, roles, evidence,
+                alternativesConsidered, caveats, humanDecides, dataFreshness, rankBasisAsOf,
+                explanation, fallbackUsed, policyVersion, computedAt, null);
+    }
 
     /** A suggestion only: never changes the rank, and a human always confirms. crewId null = none available. */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -48,20 +64,20 @@ public record DmaAssessment(
         return new DmaAssessment(dmaId, dmaName, newRank, priorityScore, confidence, confidenceLevel, confidenceReasons,
                 riskType, reviewRequired, recommendedAction, crewTypeNeeded, crewSuggestion, scores, roles, evidence,
                 alternativesConsidered, caveats, humanDecides, dataFreshness, rankBasisAsOf, explanation, fallbackUsed,
-                policyVersion, computedAt);
+                policyVersion, computedAt, pythonAssessment);
     }
 
     public DmaAssessment withCrewSuggestion(CrewSuggestion crew) {
         return new DmaAssessment(dmaId, dmaName, rank, priorityScore, confidence, confidenceLevel, confidenceReasons,
                 riskType, reviewRequired, recommendedAction, crewTypeNeeded, crew, scores, roles, evidence,
                 alternativesConsidered, caveats, humanDecides, dataFreshness, rankBasisAsOf, explanation, fallbackUsed,
-                policyVersion, computedAt);
+                policyVersion, computedAt, pythonAssessment);
     }
 
     public DmaAssessment withExplanation(Map<String, String> newExplanation) {
         return new DmaAssessment(dmaId, dmaName, rank, priorityScore, confidence, confidenceLevel, confidenceReasons,
                 riskType, reviewRequired, recommendedAction, crewTypeNeeded, crewSuggestion, scores, roles, evidence,
                 alternativesConsidered, caveats, humanDecides, dataFreshness, rankBasisAsOf, newExplanation, fallbackUsed,
-                policyVersion, computedAt);
+                policyVersion, computedAt, pythonAssessment);
     }
 }

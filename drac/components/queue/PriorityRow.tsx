@@ -3,6 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import type { DmaAssessment } from "@/lib/types";
+import { CONFIDENCE_LEVEL_LABELS } from "@/lib/wording";
+import { formatScore } from "@/lib/assessment";
 import { ReviewRequiredTag, RiskTypeBadge } from "./QueueBadges";
 
 /** One-line summary of a ranked area, used on the overview page. */
@@ -16,12 +18,12 @@ export function PriorityRow({ item }: { item: DmaAssessment }) {
         <span className="truncate font-bold">
           {item.rank}. {item.dma_name ?? item.dma_id}
         </span>
-        <span className="text-[13px] text-secondary">priority {item.priority_score}</span>
+        <span className="text-[13px] text-secondary">priority {formatScore(item.priority_score)}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <RiskTypeBadge riskType={item.risk_type} />
         <span className="text-[13px] text-secondary">
-          {item.confidence_level} confidence ({Math.round(item.confidence * 100)}%)
+          {CONFIDENCE_LEVEL_LABELS[item.confidence_level]}
         </span>
         {item.review_required && <ReviewRequiredTag required reasons={item.caveats} />}
       </div>

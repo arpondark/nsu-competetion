@@ -7,6 +7,15 @@ import com.shazan.NeuraHack2026.backend.store.ScenarioReplayer;
 import com.shazan.NeuraHack2026.intelligence.IntelligenceProperties;
 import com.shazan.NeuraHack2026.intelligence.clock.SimulatedClock;
 import com.shazan.NeuraHack2026.intelligence.history.HistoryGenerator;
+import com.shazan.NeuraHack2026.intelligence.data.Records.MetricRow;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.IntelligenceOrchestrator;
 import com.shazan.NeuraHack2026.intelligence.orchestrator.RoleToggles;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -47,8 +56,26 @@ public class BackendConfig {
     }
 
     @Bean
-    public DataStore dataStore(IntelligenceProperties props) {
-        return new DataStore(new HistoryGenerator(props.getHistory()));
+    public DataStore dataStore(IntelligenceProperties props, ObjectMapper json,
+                               @Value("${app.intelligence-provider}") String provider) throws IOException {
+        if ("legacy".equals(provider)) {
+            return new DataStore(new HistoryGenerator(props.getHistory()));
+        }
+        // This resource is the same artifact packaged in FastAPI. The Java copy is for charts and
+        // persistence only. Python loads its own copy with the original per-DMA anchor provenance.
+        try (var input = new ClassPathResource("history/generated_history.json").getInputStream()) {
+            JsonNode bundle = json.readTree(input);
+            List<MetricRow> observations = new ArrayList<>();
+            for (JsonNode record : bundle.path("observations")) {
+                List<String> flags = new ArrayList<>();
+                record.path("data_quality_flags").forEach(flag -> flags.add(flag.asString()));
+                observations.add(new MetricRow(record.path("dma_id").asString(), Instant.parse(record.path("ts").asString()),
+                        record.path("metered_consumption_kl").asDouble(), record.path("night_flow_kl_h").asDouble(),
+                        record.path("inflow_kl").isNumber() ? record.path("inflow_kl").asDouble() : null,
+                        List.copyOf(flags), true, "generated"));
+            }
+            return new DataStore(observations);
+        }
     }
 
     @Bean

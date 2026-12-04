@@ -60,7 +60,17 @@ public class DmaController {
         d.put("boundary_geojson", store.boundaries().get(id));
         out.put("dma", d);
         out.put("sim_now", clock.now());
-        out.put("latest_assessment", intel.latestFor(id).orElse(null));
+        var latest = intel.latest().orElse(null);
+        var metadata = intel.assessmentMetadata(latest);
+        out.put("assessment_status", metadata.get("assessment_status"));
+        out.put("intelligence_error", metadata.get("intelligence_error"));
+        var assessment = latest == null ? null : latest.run().forDma(id).orElse(null);
+        boolean historical = "historical".equals(metadata.get("assessment_status"));
+        out.put("latest_assessment", historical ? null : assessment);
+        if (historical) {
+            out.put("historical_assessment", assessment);
+        }
+        out.put("policy_versions", metadata.get("policy_versions"));
         List<Map<String, Object>> metrics = new ArrayList<>();
         for (MetricRow r : store.metricRows(true)) {
             if (!r.dmaId().equals(id) || r.ts().isAfter(clock.now())) {
@@ -88,6 +98,10 @@ public class DmaController {
 
     /** Reports placed in (or possibly in) this DMA, with their theme, language fix and dedup link. */
     private List<Map<String, Object>> reportsFor(String id) {
+        var assessment = intel.latestFor(id);
+        if (assessment.isPresent() && assessment.get().pythonAssessment() != null) {
+            return pythonReports(assessment.get().pythonAssessment());
+        }
         Optional<ReportsAnalyzer.Analysis> analysis = intel.reportAnalysis();
         if (analysis.isEmpty()) {
             return List.of();
@@ -108,6 +122,32 @@ public class DmaController {
             out.add(m);
         }
         return out;
+    }
+
+
+    private List<Map<String, Object>> pythonReports(tools.jackson.databind.JsonNode assessment) {
+        Map<String, String> texts = new HashMap<>();
+        store.reports().forEach(report -> texts.put(report.reportId(), report.text()));
+        Map<String, Map<String, Object>> reports = new LinkedHashMap<>();
+        for (var item : assessment.path("evidence")) {
+            if (!"citizen".equals(item.path("source").asString())) {
+                continue;
+            }
+            String reportId = item.path("source_id").asString();
+            if (!texts.containsKey(reportId)) {
+                continue;
+            }
+            Map<String, Object> compact = new LinkedHashMap<>();
+            compact.put("report", Map.of("report_id", reportId, "dma_id", assessment.path("dma_id").asString(),
+                    "channel", item.path("channel").asString()));
+            compact.put("text", texts.get(reportId));
+            List<String> symptoms = new ArrayList<>();
+            item.path("value").forEach(value -> symptoms.add(value.asString().replace('_', ' ')));
+            compact.put("theme", symptoms.isEmpty() ? null : String.join(", ", symptoms));
+            compact.put("python_evidence", item);
+            reports.putIfAbsent(reportId, compact);
+        }
+        return List.copyOf(reports.values());
     }
 
     @GetMapping("/{id}/explanation")

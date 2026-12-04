@@ -17,6 +17,7 @@ public class DataStore {
     public static final String SOURCE_SAMPLE = "sample";
 
     private final HistoryGenerator history;
+    private final List<MetricRow> generatedBundle;
 
     private final Map<String, Dma> dmas = new TreeMap<>();
     private final Map<String, StoredMetric> metrics = new LinkedHashMap<>();
@@ -36,6 +37,12 @@ public class DataStore {
 
     public DataStore(HistoryGenerator history) {
         this.history = history;
+        this.generatedBundle = List.of();
+    }
+
+    public DataStore(List<MetricRow> generatedBundle) {
+        this.history = null;
+        this.generatedBundle = List.copyOf(generatedBundle);
     }
 
     /** Empties everything (used by reset before the startup load runs again). */
@@ -50,7 +57,12 @@ public class DataStore {
     /** Regenerates the synthetic history from each DMA's first real row (seeded, so identical every time). */
     public synchronized int generateHistory() {
         synthetic.clear();
-        synthetic.addAll(history.generate(List.copyOf(dmas.values()), metrics.values().stream().map(StoredMetric::row).toList()));
+        if (history == null) {
+            synthetic.addAll(generatedBundle.stream().filter(row -> dmas.containsKey(row.dmaId())).toList());
+        } else {
+            synthetic.addAll(history.generate(List.copyOf(dmas.values()),
+                    metrics.values().stream().map(StoredMetric::row).toList()));
+        }
         return synthetic.size();
     }
 
@@ -64,7 +76,14 @@ public class DataStore {
     }
 
     public synchronized void upsertMetrics(Collection<StoredMetric> rows) {
-        rows.forEach(m -> metrics.put(metricKey(m.row()), m));
+        rows.forEach(m -> {
+            String key = metricKey(m.row());
+            if (!"holdout".equals(m.row().source())) {
+                metrics.put(key, m);
+            } else {
+                metrics.putIfAbsent(key, m);
+            }
+        });
     }
 
     public synchronized void upsertFlagOverlays(Collection<FlagOverlay> rows, String source) {
@@ -197,7 +216,8 @@ public class DataStore {
     public synchronized List<StoredMetric> storedMetrics(boolean includeSynthetic) {
         List<StoredMetric> out = new ArrayList<>(metrics.values());
         if (includeSynthetic) {
-            synthetic.forEach(r -> out.add(new StoredMetric(r, null)));
+            synthetic.stream().filter(row -> !metrics.containsKey(metricKey(row)))
+                    .forEach(r -> out.add(new StoredMetric(r, null)));
         }
         out.sort(Comparator.comparing((StoredMetric m) -> m.row().dmaId()).thenComparing(m -> m.row().ts()));
         return out;

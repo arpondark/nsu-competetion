@@ -1,5 +1,6 @@
 "use client";
 
+import { keyedItems } from "@/lib/listKeys";
 import React, { useState } from "react";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
@@ -143,8 +144,8 @@ export function CaseActions({
                     <div role="alert" className="alert alert-soft alert-warning block text-[13.5px]">
                       <div className="font-bold">Read before assigning</div>
                       <ul className="list-disc pl-5">
-                        {caveats.map((c) => (
-                          <li key={c}>{c}</li>
+                        {keyedItems(caveats, (line) => line).map(({ item, key }) => (
+                          <li key={key}>{item}</li>
                         ))}
                       </ul>
                     </div>

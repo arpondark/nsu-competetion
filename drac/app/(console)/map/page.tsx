@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { fetchDmaDetail, fetchDmas, fetchPriorities } from "@/lib/api";
 import { POLL_INTERVAL_MS, queryKeys } from "@/lib/queries";
-import { DMA_COORDS } from "@/lib/mocks";
+import { keyedEvidence } from "@/lib/assessment";
 import { formatDhakaDateTime } from "@/lib/time";
 import { Panel } from "@/components/ui/primitives";
 import {
@@ -47,7 +47,7 @@ export default function MapPage() {
   });
 
   const unreachable = prioritiesQ.isError || dmasQ.isError;
-  const priorities = prioritiesQ.data;
+  const priorities = prioritiesQ.isError || prioritiesQ.data?.assessment_status === "unavailable" ? null : prioritiesQ.data;
 
   const boundaryKey = detailQs.map((q) => (q.data?.boundary ? 1 : 0)).join("");
   const areas: MapArea[] = useMemo(() => {
@@ -66,17 +66,7 @@ export default function MapPage() {
         assessment: byDma.get(d.dma_id),
       }));
     }
-    // Area list not loaded yet: place ranked areas at their known centroids.
-    return (priorities?.items ?? [])
-      .filter((a) => DMA_COORDS[a.dma_id])
-      .map((a) => ({
-        dma_id: a.dma_id,
-        name: a.dma_name ?? a.dma_id,
-        zone: a.zone ?? "",
-        ...DMA_COORDS[a.dma_id],
-        boundary: null,
-        assessment: a,
-      }));
+    return [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priorities, dmasQ.data, boundaryKey]);
 
@@ -184,12 +174,12 @@ function SelectedArea({ area }: { area: MapArea }) {
           <div className="space-y-1 text-[14px]">
             <div className="font-bold text-[#26343B]">Recommended next step</div>
             <p className="text-[#26343B]">{a.recommended_action}</p>
-            <CrewSuggestion suggestion={a.crew_suggestion} />
+            <CrewSuggestion suggestion={a.crew_suggestion} assessment={a} />
           </div>
           {a.evidence.length > 0 && (
             <ul className="space-y-1.5 border-t border-[#E4EAE2] pt-3 text-[14px] text-[#26343B]">
-              {a.evidence.slice(0, 3).map((e) => (
-                <li key={e.code} className="leading-snug">
+              {keyedEvidence(a.evidence.slice(0, 3)).map(({ item: e, key }) => (
+                <li key={key} className="leading-snug">
                   {e.text}
                 </li>
               ))}

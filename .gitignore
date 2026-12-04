@@ -14,6 +14,12 @@
 **/.turbo/
 *.tsbuildinfo
 
+# Python environments, bytecode and test caches
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+*.py[cod]
+
 # Logs and OS-generated files
 *.log
 Thumbs.db

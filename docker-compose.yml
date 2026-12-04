@@ -39,13 +39,29 @@ services:
       start_period: 10s
       retries: 20
 
+  ai-service:
+    build:
+      context: .
+      dockerfile: ai_service/Dockerfile
+    restart: unless-stopped
+    environment:
+      AI_SERVICE_ENABLE_FAILURE_SIMULATION: ${AI_SERVICE_ENABLE_FAILURE_SIMULATION:-1}
+
   backend:
-    build: ./NeuraHack2026
+    build:
+      context: .
+      dockerfile: NeuraHack2026/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+      ai-service:
+        condition: service_healthy
     environment:
+      INTELLIGENCE_PROVIDER: ${INTELLIGENCE_PROVIDER:-python}
+      PYTHON_INTELLIGENCE_URL: http://ai-service:8000
+      PYTHON_CONNECT_TIMEOUT_MS: ${PYTHON_CONNECT_TIMEOUT_MS:-1000}
+      PYTHON_RESPONSE_TIMEOUT_MS: ${PYTHON_RESPONSE_TIMEOUT_MS:-5000}
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in the root .env file}   # internal Docker port
       DB_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env file}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}

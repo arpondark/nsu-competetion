@@ -13,7 +13,88 @@ export type RiskType =
   | "report_driven_suspicion"
   | "normal";
 
-export type ConfidenceLevel = "high" | "medium" | "low";
+export type ConfidenceLevel = "high" | "medium" | "moderate" | "low" | "unavailable";
+export type AssessmentStatus = "current" | "historical" | "unavailable";
+export type ConfidenceLane = "physical_loss" | "service_concern";
+export type PythonRole = "temporal" | "hydraulic" | "citizen";
+
+export interface RankingFactor {
+  score: number | null;
+  weight: number;
+  contribution: number | null;
+}
+
+interface PythonMeasurement {
+  source_id: string;
+  observed_at: string | null;
+  measurement: string;
+  value: string | number | boolean | string[] | null;
+  unit: string;
+}
+
+interface PythonRoleAssessment {
+  data_status: string;
+  current_score: number | null;
+  original_score: number | null;
+  observed_at: string | null;
+  evidence_scope: string;
+  details?: {
+    raw_report_count?: number;
+    explicit_duplicate_count?: number;
+    effective_report_count?: number;
+    scorable_effective_report_count?: number;
+  };
+}
+
+export interface PythonAssessment {
+  priority_components: Record<string, RankingFactor>;
+  physical_loss_score: number | null;
+  service_concern_score: number | null;
+  confidence: Record<ConfidenceLane, ConfidenceLevel>;
+  confidence_reasons: Record<ConfidenceLane, string[]>;
+  risk_patterns: { code: string; explanation: string }[];
+  historical_evidence: {
+    source: PythonRole;
+    basis: string;
+    risk_score: number | null;
+    observed_at: string | null;
+    replay_at: string;
+    evidence: PythonMeasurement[];
+  }[];
+  intelligence: {
+    source_assessments?: Partial<Record<PythonRole, PythonRoleAssessment>>;
+    retained_after_role_failure?: Partial<Record<PythonRole, { original_score: number | null; observed_at: string | null; replay_at: string }>>;
+  };
+  data_status: string;
+  recommended_action: { code: string; description: string };
+  assignment_status: string;
+  suggested_crew_id: string | null;
+  crew_recommendation_reason: string;
+  crew_eligibility: { required_skill: string | null; candidates: {
+    crew_id: string;
+    eligible: boolean;
+    conditional: boolean;
+    known_remaining_jobs_before: number | null;
+    reasons: string[];
+  }[] };
+  work_order_context: {
+    availability: string;
+    active_count: number;
+    lead_active_wo_id: string | null;
+    active_work_orders: { wo_id: string; sla_hours_remaining: number | null }[];
+  };
+  critical_sites: { site_id: string; name: string; site_type: string }[];
+  existing_owner: string | null;
+}
+
+export interface IntelligenceStatus {
+  assessment_status?: AssessmentStatus;
+  intelligence_provider?: "python" | "legacy";
+  engine_status?: "ok" | "degraded";
+  intelligence_error?: string | null;
+  failed_roles?: { role: string; dma_id: string | null; code: string }[];
+  source_health?: { ranking: "available" | "unavailable" };
+}
 /** "none": the area has no pressure sensor. */
 export type FeedState = "live" | "stale" | "offline" | "none";
 export type EngineRoleStatus = "OK" | "DEGRADED" | "UNAVAILABLE";
@@ -38,18 +119,18 @@ export interface RoleAssessments {
   temporal: {
     status: EngineRoleStatus;
     pattern?: RiskType;
-    score?: number;
+    score?: number | null;
   };
   hydraulic: {
     status: EngineRoleStatus;
     sensor_reliability?: number;
-    score?: number;
+    score?: number | null;
   };
   reports: {
     status: EngineRoleStatus;
     distinct_themes?: number;
     total_reports?: number;
-    score?: number;
+    score?: number | null;
   };
 }
 
@@ -91,8 +172,8 @@ export interface DmaAssessment {
   zone?: string;
   case_id?: string;
   rank: number;
-  priority_score: number;
-  confidence: number;
+  priority_score: number | null;
+  confidence: number | null;
   confidence_level: ConfidenceLevel;
   confidence_reasons: string[];
   risk_type: RiskType;
@@ -112,11 +193,13 @@ export interface DmaAssessment {
   fallback_used: boolean;
   policy_version: string;
   computed_at: string;
+  python_assessment?: PythonAssessment | null;
+  historical?: boolean;
   /** true for the UI placeholder shown before the engine has assessed an area. */
   pending?: boolean;
 }
 
-export interface PrioritiesResponse {
+export interface PrioritiesResponse extends IntelligenceStatus {
   items: DmaAssessment[];
   as_of: string;
   policy_version: string;
@@ -241,7 +324,7 @@ export interface FeedStatusItem {
   reports_last_live_at?: string;
 }
 
-export interface SystemStatusResponse {
+export interface SystemStatusResponse extends IntelligenceStatus {
   status: "healthy" | "degraded";
   sim_clock_utc: string;
   policy_version: string;

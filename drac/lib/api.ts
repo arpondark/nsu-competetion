@@ -87,8 +87,22 @@ async function rawCases(): Promise<BackendCase[]> {
 /* ---- Queue ---- */
 
 export async function fetchPriorities(): Promise<PrioritiesResponse> {
+  return getPriorities(false);
+}
+
+export async function fetchHistoricalPriorities(): Promise<PrioritiesResponse | null> {
+  try {
+    const result = await getPriorities(true);
+    return result.assessment_status === "historical" ? result : null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 503) return null;
+    throw error;
+  }
+}
+
+async function getPriorities(includeHistorical: boolean): Promise<PrioritiesResponse> {
   const [raw, dmas, cases] = await Promise.all([
-    requestJson<unknown>("/api/v1/priorities"),
+    requestJson<unknown>(includeHistorical ? "/api/v1/priorities?include_historical=true" : "/api/v1/priorities"),
     dmasOrEmpty(),
     rawCases().catch(() => [] as BackendCase[]),
   ]);
@@ -269,6 +283,19 @@ export async function fetchRejects(): Promise<RejectRow[]> {
 }
 
 /* ---- System ---- */
+
+export interface ActuatorHealth {
+  status: string;
+  components?: Record<string, { status: string }>;
+}
+
+export async function fetchActuatorHealth(): Promise<ActuatorHealth> {
+  const response = await fetch("/api/health", { cache: "no-store" });
+  if (!response.ok && response.status !== 503) throw new ApiError("Backend health unavailable", response.status);
+  const data = await response.json() as ActuatorHealth;
+  if (!data.status) throw new ApiError("Backend health unavailable", response.status);
+  return data;
+}
 
 export async function fetchSystemStatus(): Promise<SystemStatusResponse> {
   const [raw, dmas] = await Promise.all([
